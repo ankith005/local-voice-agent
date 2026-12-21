@@ -35,8 +35,9 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [x] Speech-to-text (faster-whisper small.en, CPU int8, hinted with the user's names)
 - [x] Speech output (Piper; voice and robot effect chosen with `try-voices`)
 - [x] Checked on the laptop: mic, speak, wake (calibrated), stt
-- [ ] 2b: voice loop: wake → listen → agent → speak; spoken questions and answers (`--voice`, `--ptt`)
-- [ ] Runs in the background from sign-in, tray icon, "stop" phrase
+- [x] 2b: voice loop: wake → listen → agent → speak; spoken questions and answers (`--voice`, `--ptt`)
+- [x] Runs in the background from sign-in, tray icon, "go to sleep" closes the mic
+- [ ] Checked on the laptop: tray, sleep/wake, start at sign-in
 
 ## Phase 3 – Teaching it your data
 - [ ] `teach/` folder: notes, docs, Q&A files

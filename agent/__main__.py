@@ -130,9 +130,13 @@ def run_voice(settings, agent, tools, push_to_talk=False):
     wake = None if push_to_talk else WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"])
     print("ready.")
     try:
-        with Microphone(v["input_device"]) as mic:
-            run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=push_to_talk, beep=beep)
-    except KeyboardInterrupt:
+        while True:
+            with Microphone(v["input_device"]) as mic:   # closed while asleep: the mic is really off
+                reason = run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=push_to_talk, beep=beep)
+            if reason != "sleep":
+                break
+            input("Sleeping, microphone off. Press Enter to wake him. ")
+    except (KeyboardInterrupt, EOFError):
         print()
     if tools.timers and any(t.is_alive() for t in tools.timers):
         print("Note: timers stop when the agent closes.")

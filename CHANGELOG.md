@@ -9,6 +9,9 @@ MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 - `python -m agent --voice` (or `--ptt`): wake word → command → spoken answer. Questions,
   permission requests and lists are spoken and answered by voice.
 - The assistant has a name, Shiro, and can be renamed.
+- `python -m agent.tray`: runs in the background with a tray icon (state colours, Sleep /
+  Wake, Show log, Quit); `--install-startup` starts it at sign-in. "Go to sleep" closes the
+  microphone until Wake; only one copy runs; it waits for Ollama after sign-in.
 
 ## v0.1.0 – Text agent (2026-12-21)
 

@@ -15,7 +15,8 @@ from agent import persona
 from agent.understand import choice_in, yes_or_no
 
 CANCEL = re.compile(r"^\W*(?:stop|cancel|never ?mind|forget it|leave it)\W*$", re.I)
-GOODBYE = re.compile(r"^\W*(?:goodbye|good ?bye|bye|exit|quit|stop listening|go to sleep)\b", re.I)
+GOODBYE = re.compile(r"^\W*(?:goodbye|good ?bye|bye|exit|quit)\b", re.I)
+SLEEP = re.compile(r"^\W*(?:(?:go to |go back to )?sleep|stop listening|pause|take a break|mute yourself)\b", re.I)
 
 
 def strip_wake_words(text, names=("jarvis", "shiro")):
@@ -63,11 +64,12 @@ def spoken(text, limit=600, list_items=5):
 class VoiceIO:
     """Speaks and listens. `hear()` records one answer and returns its text ("" if nothing)."""
 
-    def __init__(self, speak, hear, show=print, retries=1):
+    def __init__(self, speak, hear, show=print, retries=1, show_list=None):
         self.speak = speak
         self.hear = hear
         self.show = show
         self.retries = retries
+        self.show_list = show_list  # e.g. a Windows notification when there's no console
 
     def _listen(self):
         text = (self.hear() or "").strip()
@@ -102,6 +104,8 @@ class VoiceIO:
             read = ". ".join(f"{n}: {spoken(o)}" for n, o in enumerate(clean, 1))
             self.speak(f"{spoken(question)} {read}.")
         else:
+            if self.show_list:
+                self.show_list(question, [f"{n}. {o}" for n, o in enumerate(clean, 1)])
             self.speak(f"{spoken(question)} I've put {len(options)} options on screen. Say a number or a name.")
         for _ in range(self.retries + 1):
             answer = self._listen()
@@ -119,14 +123,29 @@ class VoiceIO:
         self.speak(spoken(message))
 
 
-def run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=False, beep=None, log=print):
-    """The main loop. Returns when the user says goodbye (or presses Ctrl+C)."""
+class Control:
+    """How the tray talks to the loop: stop it, and hear what it's doing."""
+
+    def __init__(self, on_state=None):
+        import threading  # noqa: PLC0415
+        self.stopping = threading.Event()
+        self.on_state = on_state or (lambda state: None)
+
+    def state(self, value):
+        self.on_state(value)
+
+
+def run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=False, beep=None, log=print,
+        control=None, show_list=None):
+    """The main loop. Returns why it ended: "goodbye", "sleep" or "stopped" (tray / Ctrl+C)."""
     from agent.voice.listen import record_utterance
 
+    control = control or Control()
     name = persona.name(settings)
 
     def speak(text):
         if text:
+            control.state("speaking")
             speaker.say(text)
         mic.clear()  # don't hear ourselves
 
@@ -137,21 +156,24 @@ def run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=False, bee
         audio = record_utterance(mic.frames(), start_timeout=7.0)
         return strip_wake_words(stt.transcribe(audio)) if audio is not None else ""
 
-    io = VoiceIO(speak, hear, show=log)
+    io = VoiceIO(speak, hear, show=log, show_list=show_list)
     tools.use(io.confirm, io.ask, io.choose, io.inform)   # permission questions are spoken too
 
     wake_phrase = wake.name.replace("_", " ") if wake else None
     log(f"{name} is listening. " + ("Press Enter, then speak." if push_to_talk else f"Say \"{wake_phrase}\", then speak.")
-        + " Say \"goodbye\" to stop.\n")
+        + " Say \"go to sleep\" to pause, \"goodbye\" to stop.\n")
     speak(f"{name} here. I'm listening.")
 
-    while True:
+    while not control.stopping.is_set():
+        control.state("listening")
         if push_to_talk:
             input("   (press Enter to talk) ")
         else:
             mic.clear()
             wake.reset()
             for frame in mic.frames():
+                if control.stopping.is_set():
+                    return "stopped"
                 if wake.heard(frame):
                     break
         text = hear()
@@ -161,10 +183,15 @@ def run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=False, bee
         log(f"you> {text}")
         if GOODBYE.match(text):
             speak("Goodbye.")
-            return
+            return "goodbye"
+        if SLEEP.match(text):
+            speak("Going to sleep. Wake me from the tray icon.")
+            return "sleep"
+        control.state("thinking")
         start = time.time()
         reply = agent.handle(text)
         for tool, args, result in reply.actions:
             log(f"   {'✓' if result.ok else '✗'} {tool}({', '.join(f'{k}={v!r}' for k, v in args.items())})")
         log(f"{persona.name(settings).lower()}> {reply.text}   ({reply.route}, {time.time() - start:.1f}s)")
         speak(spoken(reply.text))
+    return "stopped"

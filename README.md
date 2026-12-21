@@ -122,6 +122,18 @@ It answers out loud and shows everything on screen. Its questions are spoken too
 "yes" / "no", or pick from a list by number or name ("the backend one"). Say "never mind"
 to cancel a question, and "goodbye" to stop.
 
+### In the background, from sign-in
+
+```powershell
+.venv\Scripts\pythonw -m agent.tray                  # runs with a tray icon, no window
+.venv\Scripts\python  -m agent.tray --install-startup # start it when you sign in
+.venv\Scripts\python  -m agent.tray --remove-startup  # undo that
+```
+The tray icon (by the clock) shows what it's doing: green listening, blue thinking or
+speaking, grey asleep, orange waiting for Ollama, red stopped by an error. Right-click it
+for **Sleep / Wake**, **Show log** (`logs/shiro.log`) and **Quit**. Saying "go to sleep"
+closes the microphone completely until you choose Wake; "goodbye" quits.
+
 Settings are under `voice:` in `config.yaml`; put your own in `config.local.yaml`, inside
 one `voice:` section (wake word sensitivity, voice, effect, speech model, microphone).
 
