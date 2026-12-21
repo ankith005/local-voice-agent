@@ -1,0 +1,59 @@
+# Commands the benchmark sends to each model, written the way speech recognition
+# would hand them over (lowercase, little punctuation).
+#
+#   expect: one call {tool, args}, a list of calls (all must happen), or "none"
+#           (answer without calling any tool).
+#   args:   only the arguments to check. Text matches if it contains the expected
+#           text (case-insensitive); numbers must be equal.
+#   answer_contains: for "none" cases, text the answer must include.
+#
+# Add your own real commands here: the best model is the one that handles YOUR phrasing.
+
+- say: start my work setup
+  expect: {tool: run_mode, args: {mode: work}}
+- say: normal mode please
+  expect: {tool: run_mode, args: {mode: normal}}
+- say: lets play some games
+  expect: {tool: run_mode, args: {mode: games}}
+- say: launch counter strike
+  expect: {tool: launch_game, args: {game: counter}}
+- say: i want to play valorant
+  expect: {tool: launch_game, args: {game: valorant}}
+- say: open vs code
+  expect: {tool: open_app, args: {app: code}}
+- say: open spotify
+  expect: {tool: open_app, args: {app: spotify}}
+- say: go to github
+  expect: {tool: open_website, args: {site: github}}
+- say: open claude dot ai
+  expect: {tool: open_website, args: {site: claude}}
+- say: what port does my loadbazzar backend run on
+  expect: {tool: search_notes, args: {query: backend}}
+- say: what did i write about the deployment steps
+  expect: {tool: search_notes, args: {query: deploy}}
+- say: search my notes for where the api keys are kept
+  expect: {tool: search_notes, args: {query: api}}
+- say: whats the latest version of node js
+  expect: {tool: web_search, args: {query: node}}
+- say: whats the weather in bengaluru today
+  expect: {tool: web_search, args: {query: weather}}
+- say: who won the cricket match yesterday
+  expect: {tool: web_search, args: {query: cricket}}
+- say: set a timer for 10 minutes
+  expect: {tool: set_timer, args: {minutes: 10}}
+- say: remind me in 25 minutes to stretch
+  expect: {tool: set_timer, args: {minutes: 25}}
+- say: start work and open claude dot ai
+  expect:
+    - {tool: run_mode, args: {mode: work}}
+    - {tool: open_website, args: {site: claude}}
+- say: hi how are you
+  expect: none
+- say: what is 15 times 12
+  expect: none
+  answer_contains: "180"
+- say: what does npm stand for
+  expect: none
+  answer_contains: package
+- say: thanks thats all for now
+  expect: none
