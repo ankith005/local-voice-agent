@@ -5,6 +5,7 @@
     python -m agent --say "start work"   run one command and exit
 """
 import argparse
+import re
 import sys
 
 from agent.actions import DryRunSystem, System, Tools
@@ -26,15 +27,37 @@ def ask_text(question):
         return ""
 
 
+def say(message):
+    print(f"   {message}")
+
+
 def ask_choice(question, options):
     print(f"   {question}")
     for number, option in enumerate(options, 1):
         print(f"     {number}. {option}")
-    try:
-        answer = input("   Number (Enter to skip) > ").strip()
-    except EOFError:
-        return None
-    return int(answer) - 1 if answer.isdigit() and 1 <= int(answer) <= len(options) else None
+    while True:
+        try:
+            answer = input("   Number or words (Enter to skip) > ").strip()
+        except EOFError:
+            return None
+        if not answer:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(options):
+            return int(answer) - 1
+        picked = None if answer.isdigit() else pick_by_words(answer, options)
+        if picked is not None:
+            return picked
+        print("   I didn't catch which one. Type its number, or a few more words.")
+
+
+def pick_by_words(answer, options):
+    """'run terminal here' -> '🖥 Open a terminal here'; 'src' -> 'src\\'. None if unclear."""
+    def words(text):
+        return {w for w in re.findall(r"[a-z0-9.]+", text.lower()) if len(w) >= 2} - {"the", "a", "in", "it", "this"}
+    wanted = words(answer)
+    scores = [len(wanted & words(option)) for option in options]
+    best = max(scores, default=0)
+    return scores.index(best) if best and scores.count(best) == 1 else None
 
 
 def show(reply):
@@ -54,7 +77,7 @@ def main(argv=None):
 
     settings = load_settings()
     system = DryRunSystem(real_fetch=True) if args.dry_run else System()  # reading the web is allowed in dry runs
-    tools = Tools(settings, system=system, confirm=ask_yes_no, ask=ask_text, choose=ask_choice, root=ROOT)
+    tools = Tools(settings, system=system, confirm=ask_yes_no, ask=ask_text, choose=ask_choice, inform=say, root=ROOT)
 
     import ollama
     client = ollama.Client()

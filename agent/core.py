@@ -18,13 +18,17 @@ from agent.tools import SYSTEM_PROMPT, TOOL_SCHEMAS
 
 # Tools that open or start something, and which argument names the thing.
 OPENING_TOOLS = {"launch_game": ("game", "launch"), "open_app": ("app", "open"),
-                 "open_website": ("site", "open"), "run_mode": ("mode", "start")}
+                 "open_website": ("site", "open"), "run_mode": ("mode", "start"),
+                 "open_folder": ("path", "open"), "list_folder": ("path", "list"),
+                 "run_project": ("path", "run"), "open_terminal": ("path", "open a terminal in")}
 
 
 def mentioned(name, text):
     """Did the user actually say something like `name`? Guards against a small model
     grabbing a known item ("counter strike 2") for words it didn't understand."""
     said = normalize(text).split()
+    if normalize(name) in {"this", "here", "it", "that", "there", "this project", "project", ""}:
+        return True  # "run this": refers to where the user is, nothing to compare
     wanted = [w for w in normalize(name).split() if len(w) >= 3]
     if not wanted:
         return True
