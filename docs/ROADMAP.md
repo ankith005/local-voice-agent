@@ -4,7 +4,7 @@ Each phase ends with something that works on its own. Tick items as they land.
 
 ## Phase 0 – Pick the model ← current
 - [x] Repo, config, tool list
-- [x] Benchmark of candidate models on my own commands (accuracy, latency, VRAM)
+- [x] Benchmark of candidate models on real commands (accuracy, latency, VRAM)
 - [ ] Run the benchmark on the laptop
 - [ ] Record the choice in `docs/decisions/001-model.md`
 
@@ -20,7 +20,7 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [ ] Speech output (Piper on CPU)
 - [ ] Runs in the background from sign-in, tray icon, "stop" phrase
 
-## Phase 3 – Teaching it my data
+## Phase 3 – Teaching it your data
 - [ ] `teach/` folder: notes, docs, Q&A files
 - [ ] Local index (embeddings via Ollama) rebuilt daily
 - [ ] `search_notes` tool answers from it, citing the file

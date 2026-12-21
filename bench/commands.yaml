@@ -27,7 +27,7 @@
   expect: {tool: open_website, args: {site: github}}
 - say: open claude dot ai
   expect: {tool: open_website, args: {site: claude}}
-- say: what port does my loadbazzar backend run on
+- say: what port does my backend project run on
   expect: {tool: search_notes, args: {query: backend}}
 - say: what did i write about the deployment steps
   expect: {tool: search_notes, args: {query: deploy}}

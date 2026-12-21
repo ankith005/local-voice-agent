@@ -6,3 +6,8 @@ logs/
 models/
 data/index/
 bench/results/*.json
+
+# Personal data: never committed
+teach/
+*.local.yaml
+.env
