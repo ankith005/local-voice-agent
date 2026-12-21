@@ -3,15 +3,28 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
-## Unreleased – Voice (phase 2)
-- `python -m agent.voice`: download the voice files and check mic, speech, wake word and
-  speech recognition; `try-voices` to pick a voice; `check wake` recommends a threshold.
-- `python -m agent --voice` (or `--ptt`): wake word → command → spoken answer. Questions,
-  permission requests and lists are spoken and answered by voice.
-- The assistant has a name, Shiro, and can be renamed.
-- `python -m agent.tray`: runs in the background with a tray icon (state colours, Sleep /
-  Wake, Show log, Quit); `--install-startup` starts it at sign-in. "Go to sleep" closes the
-  microphone until Wake; only one copy runs; it waits for Ollama after sign-in.
+## v0.2.0 – Voice and the desktop app
+
+Shiro can now hear you, talk back, and lives on your desktop.
+
+### New
+- **The desktop app.** A small Shiro face floats above your windows. Click him for a chat
+  window, drag him anywhere, right-click for Sleep/Wake, Start when I sign in, Show log
+  and Quit. A ring around him shows whether he's listening, thinking, speaking or asleep.
+- **Voice.** Say "Hey Jarvis", then a command. He answers out loud, and with the chat
+  closed, what you said and his reply appear as speech bubbles above him. His questions
+  ("May I look inside…?", "Which folder?") are spoken, and you answer by voice, or with
+  buttons in the chat window.
+- **One-click install.** `Install Shiro.cmd` sets up everything: Python, Ollama, the AI
+  model, the voice files and the shortcuts. `Uninstall Shiro.cmd` removes him again.
+- **Sleep.** "Go to sleep" turns the microphone off completely until you choose Wake.
+- **Meet Shiro.** Ask "who are you?". Rename him anytime: "call yourself Max".
+- **Voice tools** for tuning: `python -m agent.voice check` tests the microphone, speech,
+  wake word and speech recognition, and `check wake` suggests a sensitivity for your voice.
+
+### Fixed along the way
+- Replies are spoken in full; only long lists are shortened. Emojis aren't read aloud.
+- Permission questions are asked in the same way as everything else (voice or chat).
 
 ## v0.1.0 – Text agent (2026-12-21)
 
