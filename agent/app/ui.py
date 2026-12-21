@@ -1,25 +1,31 @@
-"""The windows: the floating Shiro face, speech bubbles above it, and the chat window.
+"""The windows: the floating Jarvis face, speech bubbles above it, and the chat window.
 
 Qt (PySide6) draws everything. All agent work happens on the brain's thread; its events
 reach this thread through a Qt signal (Bridge), which is the safe way to touch widgets
 from another thread.
+
+Smoothness notes (Windows): see-through windows are expensive to resize and to blur, so
+nothing here resizes a window in an animation or uses QGraphicsDropShadowEffect. The face
+is a few arcs and two gradients per frame (look.orb_frame), cheap to draw.
 """
 import os
 import time
 
 import yaml
 from PySide6.QtCore import (QEasingCurve, QObject, QParallelAnimationGroup, QPoint, QPointF,
-                            QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal)
-from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPalette, QPen
-from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
-                               QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
-                               QVBoxLayout, QWidget)
+                            QPropertyAnimation, QRectF, Qt, QTimer, Signal)
+from PySide6.QtGui import (QAction, QColor, QFont, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap,
+                           QRadialGradient)
+from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+                               QMenu, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from agent import persona, startup
 from agent.app import look
+from agent.app.desktop import fullscreen_app_running
 
 FLOATING = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
 FONT = "Segoe UI"
+SUGGESTIONS = ["Who are you?", "What's the weather?", "Open android folder", "Play a song on YouTube"]
 
 
 def round_pen(colour, width):
@@ -48,12 +54,84 @@ def light_theme(qt):
     qt.setPalette(palette)
 
 
+def soft_shadow(painter, rect, radius, depth=10):
+    """A cheap drop shadow: a few faint rounded rectangles, no blur effect."""
+    painter.setPen(Qt.PenStyle.NoPen)
+    for i in range(depth, 0, -2):
+        painter.setBrush(QColor(0, 0, 0, int(5 + (depth - i) * 1.2)))
+        painter.drawRoundedRect(rect.adjusted(-i / 2, -i / 2 + 3, i / 2, i / 2 + 3), radius + i / 2, radius + i / 2)
+
+
 class Bridge(QObject):
     """Carries the brain's events (from its thread) to the window thread."""
     event = Signal(str, object)
 
     def emit_event(self, name, **data):
         self.event.emit(name, data)
+
+
+# ---------------------------------------------------------------- drawing the orb
+
+def paint_orb(p, centre, frame, scale=1.0):
+    """Draw one look.orb_frame() at `centre`: glow, dark glass, rings, orbiting lights, core."""
+    def qcolour(rgb, alpha):
+        c = QColor(*rgb)
+        c.setAlphaF(max(0.0, min(1.0, alpha)))
+        return c
+
+    glow_r, rgb, glow_a = frame["glow"]
+    glow = QRadialGradient(centre, glow_r * scale)
+    glow.setColorAt(0.0, qcolour(rgb, glow_a))
+    glow.setColorAt(0.55, qcolour(rgb, glow_a * 0.6))
+    glow.setColorAt(1.0, qcolour(rgb, 0.0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawEllipse(centre, glow_r * scale, glow_r * scale)
+    p.setBrush(QColor(8, 16, 28, 235))                        # dark glass behind the rings
+    p.drawEllipse(centre, 25 * scale, 25 * scale)
+
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for radius, width, start, span, colour, alpha in frame["arcs"]:
+        p.setPen(round_pen(qcolour(colour, alpha), width * scale))
+        r = radius * scale
+        if span >= 360:
+            p.drawEllipse(centre, r, r)
+        else:
+            p.drawArc(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), int(start * 16) % (360 * 16), int(span * 16))
+    p.setPen(Qt.PenStyle.NoPen)
+    for x, y, r, colour, alpha in frame["dots"]:
+        p.setBrush(qcolour(colour, alpha))
+        p.drawEllipse(QPointF(centre.x() + x * scale, centre.y() + y * scale), r * scale, r * scale)
+
+    core_r, rgb, bright = frame["core"]
+    core = QRadialGradient(QPointF(centre.x() - core_r * 0.25 * scale, centre.y() - core_r * 0.3 * scale),
+                           core_r * 1.2 * scale)
+    white = tuple(int(c + (255 - c) * bright) for c in rgb)
+    core.setColorAt(0.0, qcolour(white, 1.0))
+    core.setColorAt(0.45, qcolour(rgb, 0.55 + 0.45 * bright))
+    core.setColorAt(1.0, qcolour(tuple(int(c * 0.55) for c in rgb), 0.9))
+    p.setBrush(core)
+    p.drawEllipse(centre, core_r * scale, core_r * scale)
+
+
+class OrbPictures:
+    """Still pictures of the orb (for the chat header), one per state, made once."""
+
+    def __init__(self, ratio=1.0, size=look.ICON):
+        self.ratio, self.size, self.images = ratio, size, {}
+
+    def get(self, state):
+        image = self.images.get(state)
+        if image is None:
+            image = QPixmap(int(self.size * self.ratio), int(self.size * self.ratio))
+            image.setDevicePixelRatio(self.ratio)
+            image.fill(Qt.GlobalColor.transparent)
+            p = QPainter(image)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            paint_orb(p, QPointF(self.size / 2, self.size / 2), look.orb_frame(state, 0.4))
+            p.end()
+            self.images[state] = image
+        return image
 
 
 # ---------------------------------------------------------------- the floating face
@@ -73,12 +151,25 @@ class FloatingIcon(QWidget):
         self.press_offset = QPoint()
         self.dragging = False
         self.hover = False
-        self.timer = QTimer(self, interval=33, timeout=self.update)   # ~30 frames a second
+        self.pictures = OrbPictures(ratio=self.devicePixelRatioF() or 1.0)
+        self.timer = QTimer(self, interval=40, timeout=self._tick)     # see look.frame_interval
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.start()
+
+    def _tick(self):
+        """Draw the next frame, at a rate that fits what's happening."""
+        animating = time.monotonic() - self.clicked_at < 1.0 or bool(self.ripples) or self.dragging
+        interval = look.frame_interval(self.state, self.hover, animating)
+        if self.timer.interval() != interval:
+            self.timer.setInterval(interval)
+        self.update()
 
     def set_state(self, state):
         self.state = state
         self.setToolTip(f"{persona.name(self.app.settings)}: {look.state_words(state, self.app.brain.wake_phrase())}")
+
+    def face_image(self, state=None):
+        return self.pictures.get(state or self.state)
 
     # -- mouse: click opens the chat, drag moves, right-click shows the menu
     def mousePressEvent(self, event):
@@ -119,125 +210,53 @@ class FloatingIcon(QWidget):
     def leaveEvent(self, event):
         self.hover = False
 
+    def pause(self, paused):
+        """Stop drawing entirely (e.g. while a full-screen video plays)."""
+        if paused:
+            self.timer.stop()
+        elif not self.timer.isActive():
+            self.timer.start()
+
     def play_click(self):
         now = time.monotonic()
         self.clicked_at = now
         self.ripples = [r for r in self.ripples if now - r < 1] + [now, now + 0.12]
 
-    # -- drawing
+    # -- drawing: the orb from look.orb_frame, squished after a click, plus click ripples
     def paintEvent(self, event):
         now = time.monotonic()
         t = now - self.born
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        c = QPointF(look.ICON / 2, look.ICON / 2 + 4)
-        colour = QColor(look.STATE_COLOURS.get(self.state, "#9aa0a6"))
+        c = QPointF(look.ICON / 2, look.ICON / 2)
+        colour = QColor(look.STATE_COLOURS.get(self.state, "#7f9cb8"))
 
-        # ripples from clicks
-        for start in self.ripples:
+        self.ripples = [start for start in self.ripples if now - start < 1]
+        for start in self.ripples:                         # the shockwave after a click
             r = look.ripple(now - start)
             if r:
                 radius, alpha = r
                 ring = QColor(colour)
-                ring.setAlphaF(0.55 * alpha)
-                p.setPen(QPen(ring, 3))
+                ring.setAlphaF(0.6 * alpha)
+                p.setPen(QPen(ring, 2.5))
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawEllipse(c, radius, radius)
+                p.drawEllipse(c, radius + 6, radius + 6)
 
-        # the state ring
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if self.state == "thinking":                       # a spinning arc
-            pen = QPen(colour, 4)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            rect = QRectF(c.x() - 37, c.y() - 37, 74, 74)
-            p.drawArc(rect, int(-t * 360 * 16) % (360 * 16), 110 * 16)
-            p.drawArc(rect, int(-t * 360 * 16 + 180 * 16) % (360 * 16), 110 * 16)
-        else:
-            if self.state == "listening":
-                glow = look.breathe(t)
-            elif self.state in {"speaking", "hearing"}:
-                glow = look.breathe(t, period=0.45)
-            elif self.state in {"waiting", "starting"}:
-                glow = look.breathe(t, period=1.2)
-            else:
-                glow = 0.35
-            halo = QColor(colour)
-            halo.setAlphaF(0.18 + 0.25 * glow)
-            p.setPen(QPen(halo, 6 + 5 * glow))
-            p.drawEllipse(c, 36, 36)
-            p.setPen(QPen(colour, 3))
-            p.drawEllipse(c, 36, 36)
-
-        # the face, squished after a click, a little bigger on hover
         sx, sy = look.squish(now - self.clicked_at)
-        grow = 1.05 if self.hover and not self.dragging else (0.94 if self.pressed_at else 1.0)
+        press = 0.94 if self.pressed_at and not self.dragging else 1.0
         p.save()
         p.translate(c)
-        p.scale(sx * grow, sy * grow)
-        self._draw_face(p, t)
+        p.scale(sx * press, sy * press)
+        paint_orb(p, QPointF(0, 0), look.orb_frame(self.state, t, hover=self.hover and not self.dragging))
         p.restore()
 
         if self.state == "asleep":                          # z z z
             p.setPen(QColor("#9aa0a6"))
-            for i, size in enumerate((9, 11, 13)):
+            for i, size in enumerate((8, 10, 12)):
                 p.setFont(QFont(FONT, size, QFont.Weight.Bold))
                 y = (t * 0.6 + i * 0.33) % 1
-                p.drawText(QPointF(c.x() + 22 + i * 6, c.y() - 22 - y * 14), "z")
+                p.drawText(QPointF(c.x() + 24 + i * 6, c.y() - 20 - y * 14), "z")
         p.end()
-
-    def _draw_face(self, p, t):
-        r = look.FACE
-        fur, ear, dark = QColor("#fbfaf7"), QColor("#efe7dc"), QColor("#2b2b2b")
-        p.setPen(Qt.PenStyle.NoPen)
-        # shadow
-        p.setBrush(QColor(0, 0, 0, 40))
-        p.drawEllipse(QPointF(0, 3), r, r)
-        # ears
-        for side in (-1, 1):
-            ear_path = QPainterPath()
-            ear_path.moveTo(side * r * 0.95, -r * 0.15)
-            ear_path.quadTo(side * r * 1.15, -r * 1.25, side * r * 0.35, -r * 0.92)
-            ear_path.closeSubpath()
-            p.setBrush(ear)
-            p.drawPath(ear_path)
-        # head
-        p.setBrush(fur)
-        p.drawEllipse(QPointF(0, 0), r, r)
-        # eyes
-        p.setBrush(dark)
-        asleep = self.state == "asleep"
-        look_up = -3 if self.state == "thinking" else 0
-        open_ = 0.0 if asleep else look.blink(t + 1.3)
-        for side in (-1, 1):
-            eye = QPointF(side * r * 0.36, -r * 0.12 + look_up)
-            if open_ < 0.2:
-                p.setPen(round_pen(dark, 2.2))
-                p.drawArc(QRectF(eye.x() - 4.5, eye.y() - 3, 9, 6), 200 * 16, 140 * 16)
-                p.setPen(Qt.PenStyle.NoPen)
-            else:
-                p.drawEllipse(eye, 3.6, 4.4 * open_)
-                p.setBrush(QColor("#ffffff"))
-                p.drawEllipse(QPointF(eye.x() + 1.2, eye.y() - 1.4 * open_), 1.1, 1.1)
-                p.setBrush(dark)
-        # cheeks
-        p.setBrush(QColor(255, 150, 150, 70))
-        for side in (-1, 1):
-            p.drawEllipse(QPointF(side * r * 0.62, r * 0.25), 5, 3)
-        # nose
-        p.setBrush(dark)
-        p.drawEllipse(QPointF(0, r * 0.22), 4.2, 3.2)
-        # mouth: opens and closes while speaking
-        p.setPen(round_pen(dark, 1.8))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if self.state == "speaking":
-            open_mouth = 2 + 3 * abs((t * 5) % 2 - 1)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#c4555b"))
-            p.drawEllipse(QPointF(0, r * 0.5), 4.5, open_mouth)
-        else:
-            for side in (-1, 1):
-                p.drawArc(QRectF(side * 5 - 5, r * 0.28, 10, 8), 200 * 16 if side < 0 else 200 * 16, 140 * 16)
 
 
 # ---------------------------------------------------------------- speech bubbles above the face
@@ -257,18 +276,15 @@ class Bubbles(QWidget):
 
     def add(self, text, mine):
         while self.layout_.count() >= 3:
-            old = self.layout_.takeAt(0).widget()
-            old.deleteLater()
+            self.layout_.takeAt(0).widget().deleteLater()
         label = QLabel(text if len(text) < 400 else text[:400] + "…")
         label.setWordWrap(True)
         label.setFont(QFont(FONT, 10))
         natural = label.fontMetrics().horizontalAdvance(max(label.text().splitlines() or [""], key=len)) + 34
         label.setFixedWidth(min(look.BUBBLE_MAX_W, natural))   # a fixed width, or Qt squeezes wrapped text
         label.setStyleSheet(
-            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; }"
-            % (("#4c8dff", "white") if mine else ("#ffffff", "#1f2328")))
-        shadow = QGraphicsDropShadowEffect(blurRadius=14, offset=QPointF(0, 2), color=QColor(0, 0, 0, 70))
-        label.setGraphicsEffect(shadow)
+            "QLabel { background: %s; color: %s; border: 1px solid %s; border-radius: 14px; padding: 8px 12px; }"
+            % (("#4c8dff", "white", "#3f7ef0") if mine else ("#ffffff", "#1f2328", "#e3e6ea")))
         self.layout_.addWidget(label, alignment=Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
         self.fit()
         self.reposition()
@@ -296,16 +312,16 @@ class Bubbles(QWidget):
     def _animate(self, start, end, slide=False, done=None):
         self.anim = QParallelAnimationGroup(self)
         fade = QPropertyAnimation(self, b"windowOpacity", self)
-        fade.setDuration(260)
+        fade.setDuration(200)
         fade.setStartValue(start)
         fade.setEndValue(end)
         self.anim.addAnimation(fade)
         if slide:
             move = QPropertyAnimation(self, b"pos", self)
-            move.setDuration(320)
-            move.setStartValue(self.pos() + QPoint(0, 14))
+            move.setDuration(260)
+            move.setStartValue(self.pos() + QPoint(0, 10))
             move.setEndValue(self.pos())
-            move.setEasingCurve(QEasingCurve.Type.OutBack)
+            move.setEasingCurve(QEasingCurve.Type.OutCubic)
             self.anim.addAnimation(move)
         if done:
             self.anim.finished.connect(done)
@@ -327,29 +343,41 @@ class Bubbles(QWidget):
 # ---------------------------------------------------------------- the chat window
 
 CHAT_STYLE = """
-#panel { background: #f7f7f8; border-radius: 16px; }
-#header { background: transparent; }
 #title { font: 600 11pt "Segoe UI"; color: #1f2328; }
 #status { font: 9pt "Segoe UI"; color: #6b7280; }
-#close { border: none; font: 13pt "Segoe UI"; color: #6b7280; background: transparent; padding: 0 6px; }
-#close:hover { color: #1f2328; }
+#close { border: none; font: 12pt "Segoe UI"; color: #6b7280; background: transparent; padding: 2px 8px;
+         border-radius: 8px; }
+#close:hover { color: #1f2328; background: #eceef1; }
 QScrollArea { border: none; background: transparent; }
 #messages { background: transparent; }
+QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 0 4px 0; }
+QScrollBar::handle:vertical { background: #c9cdd3; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: #9aa0a6; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; background: none; border: none; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
 QLineEdit { border: 1px solid #d0d4da; border-radius: 16px; padding: 0 14px; min-height: 34px; font: 10pt "Segoe UI";
-            color: #1f2328; selection-background-color: #4c8dff; selection-color: white;
-            background: white; }
+            color: #1f2328; background: white; selection-background-color: #4c8dff; selection-color: white; }
 QLineEdit:focus { border-color: #4c8dff; }
 #send { border: none; border-radius: 16px; background: #4c8dff; color: white; font: 600 10pt "Segoe UI";
         padding: 0 16px; min-height: 36px; max-height: 36px; }
 #send:hover { background: #3b7bf0; }
-QPushButton[class="choice"] { border: 1px solid #c9d6f2; border-radius: 12px; background: white; color: #1f4fbf;
-          padding: 6px 10px; font: 10pt "Segoe UI"; text-align: left; }
-QPushButton[class="choice"]:hover { background: #eef3ff; }
-QPushButton[class="choice"]:disabled { color: #9aa0a6; border-color: #e3e6ea; }
+QPushButton[class="choice"] { border: 1px solid #d5def0; border-radius: 12px; background: #f7f9ff; color: #1f4fbf;
+                              padding: 7px 12px; font: 10pt "Segoe UI"; text-align: left; }
+QPushButton[class="choice"]:hover { background: #e9f0ff; border-color: #9fbaf5; }
+QPushButton[class="choice"]:disabled { color: #9aa0a6; border-color: #e3e6ea; background: #fafafa; }
+QPushButton[class="cancel"] { border: none; background: transparent; color: #8a9099; font: 9pt "Segoe UI";
+                              padding: 4px 8px; text-align: left; }
+QPushButton[class="cancel"]:hover { color: #d0453f; }
+QPushButton[class="chip"] { border: 1px solid #dfe3e8; border-radius: 14px; background: white; color: #374151;
+                            padding: 6px 12px; font: 9pt "Segoe UI"; }
+QPushButton[class="chip"]:hover { border-color: #4c8dff; color: #1f4fbf; }
 """
 
 
 class ChatWindow(QWidget):
+    RADIUS = 16
+    MARGIN = 14         # room around the panel for the painted shadow
+
     def __init__(self, app):
         # a normal window, not a "tool" window: Windows reliably gives it the keyboard
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
@@ -357,50 +385,56 @@ class ChatWindow(QWidget):
         self.app = app
         self.last_small = None
         self.pending_ask = None      # a question waiting for a typed answer
+        self.cards = {}              # question id -> its buttons (to lock them once answered)
+        self.voice_card = None       # buttons of the spoken question on screen
+        self.thinking_row = None
         self.drag_from = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedSize(look.CHAT_W + 24, look.CHAT_H + 24)
+        self.setFixedSize(look.CHAT_W + 2 * self.MARGIN, look.CHAT_H + 2 * self.MARGIN)
         self.setStyleSheet(CHAT_STYLE)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 12, 12, 12)
-        panel = QFrame(objectName="panel")
-        panel.setGraphicsEffect(QGraphicsDropShadowEffect(blurRadius=24, offset=QPointF(0, 4),
-                                                          color=QColor(0, 0, 0, 90)))
-        outer.addWidget(panel)
-        box = QVBoxLayout(panel)
-        box.setContentsMargins(14, 10, 14, 14)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(self.MARGIN + 14, self.MARGIN + 10, self.MARGIN + 14, self.MARGIN + 14)
         box.setSpacing(8)
 
-        header = QFrame(objectName="header")
-        top = QHBoxLayout(header)
-        top.setContentsMargins(0, 0, 0, 0)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.avatar = QLabel()
+        self.avatar.setFixedSize(34, 34)
+        top.addWidget(self.avatar)
         names = QVBoxLayout()
         names.setSpacing(0)
         self.title = QLabel(persona.name(app.settings), objectName="title")
+        status_row = QHBoxLayout()
+        status_row.setSpacing(6)
+        self.dot = QLabel()
+        self.dot.setFixedSize(8, 8)
         self.status = QLabel("", objectName="status")
+        status_row.addWidget(self.dot)
+        status_row.addWidget(self.status)
+        status_row.addStretch()
         names.addWidget(self.title)
-        names.addWidget(self.status)
-        top.addLayout(names)
-        top.addStretch()
+        names.addLayout(status_row)
+        top.addLayout(names, 1)
         close = QPushButton("✕", objectName="close", clicked=self.app.close_chat)
         close.setCursor(Qt.CursorShape.PointingHandCursor)
+        close.setToolTip("Close (Esc)")
         top.addWidget(close)
-        box.addWidget(header)
-        self.header = header
+        box.addLayout(top)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget(objectName="messages")
         self.messages = QVBoxLayout(inner)
-        self.messages.setContentsMargins(0, 0, 4, 0)
+        self.messages.setContentsMargins(0, 4, 6, 4)
         self.messages.setSpacing(8)
         self.messages.addStretch()
         self.scroll.setWidget(inner)
         box.addWidget(self.scroll, 1)
         self.scroll.verticalScrollBar().rangeChanged.connect(
             lambda _min, high: self.scroll.verticalScrollBar().setValue(high))
+        self._add_suggestions()
 
         row = QHBoxLayout()
         self.input = QLineEdit(placeholderText=f"Type to {persona.name(app.settings)}…")
@@ -410,6 +444,33 @@ class ChatWindow(QWidget):
         row.addWidget(self.input, 1)
         row.addWidget(send)
         box.addLayout(row)
+
+        self.dots_timer = QTimer(self, interval=350, timeout=self._tick_dots)
+        self.dots = 0
+
+    # -- the panel, with a painted shadow (cheap) instead of a blur effect (slow)
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        panel = QRectF(self.MARGIN, self.MARGIN, look.CHAT_W, look.CHAT_H)
+        soft_shadow(p, panel, self.RADIUS)
+        p.setPen(QPen(QColor("#e3e6ea"), 1))
+        p.setBrush(QColor("#f7f7f8"))
+        p.drawRoundedRect(panel, self.RADIUS, self.RADIUS)
+        p.end()
+
+    def set_status(self, state, words):
+        colour = look.STATE_COLOURS.get(state, "#9aa0a6")
+        self.dot.setStyleSheet(f"QLabel {{ background: {colour}; border-radius: 4px; }}")
+        self.status.setText(words)
+        face = self.app.icon.face_image(state)
+        self.avatar.setPixmap(face.scaled(int(34 * face.devicePixelRatio()), int(34 * face.devicePixelRatio()),
+                                          Qt.AspectRatioMode.KeepAspectRatio,
+                                          Qt.TransformationMode.SmoothTransformation))
+        if state == "thinking":
+            self.show_thinking()
+        elif state in {"listening", "hearing", "asleep", "text-only", "error"}:
+            self.hide_thinking()
 
     # -- moving the window by its header
     def mousePressEvent(self, event):
@@ -432,6 +493,8 @@ class ChatWindow(QWidget):
     def _add(self, widget, side):
         """One row: the widget pushed left, right or centred by stretch (word-wrapped labels
         added with an alignment flag get squeezed to a sliver, so no flags here)."""
+        if widget is not getattr(self, "dots_label", None):
+            self.hide_thinking()
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         if side in ("right", "centre"):
@@ -441,6 +504,7 @@ class ChatWindow(QWidget):
             row.addStretch(1)
         self.messages.addLayout(row)
         self.last_small = None
+        return row
 
     def _label(self, text, max_width, padding, style, size=10):
         label = QLabel(text)
@@ -453,142 +517,210 @@ class ChatWindow(QWidget):
         return label
 
     def add_message(self, text, mine):
+        if mine:                          # the suggestions go once you've said something
+            self._remove_suggestions()
         label = self._label(text, int(look.CHAT_W * 0.78), 34,
-                            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; }"
-                            % (("#4c8dff", "white") if mine else ("white", "#1f2328")))
+                            "QLabel { background: %s; color: %s; border: 1px solid %s; border-radius: 14px; "
+                            "padding: 8px 12px; }"
+                            % (("#4c8dff", "white", "#3f7ef0") if mine else ("white", "#1f2328", "#e6e8ec")))
         self._add(label, "right" if mine else "left")
         self._fade_in(label)
 
-    def add_small(self, text, centre=False):
+    def add_small(self, text, centre=False, ok=True):
         if text == self.last_small:       # don't repeat the same note line after line
             return
-        label = self._label(text, int(look.CHAT_W * 0.9), 8, "QLabel { color: #6b7280; }", size=9)
+        colour = "#6b7280" if ok else "#c2413b"
+        label = self._label(text, int(look.CHAT_W * 0.9), 8, f"QLabel {{ color: {colour}; }}", size=9)
         self._add(label, "centre" if centre else "left")
         self.last_small = text
 
-    def add_question(self, qid, kind, text, options):
+    # -- "Jarvis is thinking…"
+    def show_thinking(self):
+        if self.thinking_row is not None:
+            return
+        self.dots_label = self._label("•  ∙  ∙", 80, 34, "QLabel { background: white; color: #8a9099; "
+                                      "border: 1px solid #e6e8ec; border-radius: 14px; padding: 8px 12px; }")
+        self.thinking_row = self._add(self.dots_label, "left")
+        self.dots_timer.start()
+
+    def _tick_dots(self):
+        self.dots = (self.dots + 1) % 3
+        self.dots_label.setText("  ".join("•" if i == self.dots else "∙" for i in range(3)))
+
+    def hide_thinking(self):
+        if self.thinking_row is None:
+            return
+        self.dots_timer.stop()
+        self._remove_row(self.thinking_row)
+        self.thinking_row = None
+
+    def _remove_row(self, row):
+        while row.count():
+            item = row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self.messages.removeItem(row)
+        row.deleteLater()
+
+    # -- suggestions when the chat is empty
+    def _add_suggestions(self):
+        self.suggestions = QWidget()
+        col = QVBoxLayout(self.suggestions)
+        col.setContentsMargins(0, 0, 0, 0)
+        hint = QLabel("Try saying or typing:")
+        hint.setStyleSheet("QLabel { color: #8a9099; font: 9pt 'Segoe UI'; }")
+        col.addWidget(hint)
+        for text in SUGGESTIONS:
+            chip = QPushButton(text)
+            chip.setProperty("class", "chip")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.clicked.connect(lambda _=False, t=text: self.send(t))
+            col.addWidget(chip, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.messages.addWidget(self.suggestions)
+
+    def _remove_suggestions(self):
+        if self.suggestions is not None:
+            self.suggestions.deleteLater()
+            self.messages.removeWidget(self.suggestions)
+            self.suggestions = None
+
+    # -- questions: buttons to click (typed and spoken questions alike) and always a way out
+    def add_question(self, qid, kind, text, options, voice=False):
+        """A card with the answers as buttons. For a spoken question (qid None), a click
+        answers it as if you'd said it; for a typed question it answers the card directly."""
+        self.lock_voice_card()
         card = QFrame()
-        card.setStyleSheet("QFrame { background: white; border-radius: 14px; }")
+        card.setStyleSheet("QFrame#card { background: white; border: 1px solid #e6e8ec; border-radius: 14px; }")
+        card.setObjectName("card")
         card.setMaximumWidth(int(look.CHAT_W * 0.88))
         col = QVBoxLayout(card)
-        col.setContentsMargins(12, 10, 12, 10)
+        col.setContentsMargins(12, 10, 12, 8)
         col.setSpacing(6)
-        label = QLabel(text)
-        label.setWordWrap(True)
-        label.setStyleSheet("QLabel { font: 10pt 'Segoe UI'; color: #1f2328; }")
-        col.addWidget(label)
+        if not voice:                         # a spoken question is already in the chat as his words
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet("QLabel { font: 10pt 'Segoe UI'; color: #1f2328; }")
+            col.addWidget(label)
         buttons = []
 
-        def pick(value, chosen):
+        def answer(value, spoken_value, chosen):
             for b in buttons:
                 b.setEnabled(False)
-            chosen.setText("✓ " + chosen.text())
-            self.app.brain.answer(qid, value)
+            if chosen is not None:
+                chosen.setText("✓ " + chosen.text())
+            if qid is None:                   # spoken question: answer it like typing it
+                self.app.brain.send_text(spoken_value)
+            else:
+                self.app.brain.answer(qid, value)
+
+        def button(caption, value, spoken_value, css="choice", into=col):
+            b = QPushButton(caption)
+            b.setProperty("class", css)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False: answer(value, spoken_value, b if css == "choice" else None))
+            buttons.append(b)
+            into.addWidget(b)
+            return b
 
         if kind == "confirm":
             row = QHBoxLayout()
-            for word, value in (("Yes", True), ("No", False)):
-                b = QPushButton(word)
-                b.setProperty("class", "choice")
-                b.clicked.connect(lambda _=False, v=value, btn=b: pick(v, btn))
-                buttons.append(b)
-                row.addWidget(b)
+            button("Yes", True, "yes", into=row)
+            button("No", False, "no", into=row)
             col.addLayout(row)
         elif kind == "choose":
             for index, option in enumerate(options):
-                b = QPushButton(f"{index + 1}. {option}")
-                b.setProperty("class", "choice")
-                b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.clicked.connect(lambda _=False, i=index, btn=b: pick(i, btn))
-                buttons.append(b)
-                col.addWidget(b)
-            skip = QPushButton("None of these")
-            skip.setProperty("class", "choice")
-            skip.clicked.connect(lambda _=False, btn=skip: pick(None, btn))
-            buttons.append(skip)
-            col.addWidget(skip)
+                button(f"{index + 1}. {option}", index, str(index + 1))
         else:   # ask: the next thing typed is the answer
-            hint = QLabel("Type your answer below (or leave it empty and press Enter to skip).")
+            hint = QLabel("Type your answer below, or paste a link.")
             hint.setWordWrap(True)
             hint.setStyleSheet("QLabel { color: #6b7280; font: 9pt 'Segoe UI'; }")
             col.addWidget(hint)
-            self.pending_ask = qid
+            if qid is not None:
+                self.pending_ask = qid
             self.input.setPlaceholderText("Your answer…")
+            self.take_keyboard()
+        button("Cancel this", "__cancel__", "cancel", css="cancel")
         self._add(card, "left")
         self._fade_in(card)
+        if qid is None:
+            self.voice_card = buttons
+        else:
+            self.cards[qid] = buttons
+
+    def lock(self, qid):
+        for b in self.cards.pop(qid, []):
+            b.setEnabled(False)
+
+    def lock_voice_card(self):
+        for b in self.voice_card or []:
+            b.setEnabled(False)
+        self.voice_card = None
 
     def _fade_in(self, widget):
         effect = QGraphicsOpacityEffect(widget)
         widget.setGraphicsEffect(effect)
         anim = QPropertyAnimation(effect, b"opacity", widget)
-        anim.setDuration(220)
+        anim.setDuration(160)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.finished.connect(lambda: widget.setGraphicsEffect(None))
         anim.start()
 
-    def send(self):
-        text = self.input.text().strip()
+    def send(self, text=None):
+        text = (text if isinstance(text, str) else self.input.text()).strip()
         self.input.clear()
+        self.input.setPlaceholderText(f"Type to {persona.name(self.app.settings)}…")
         if self.pending_ask is not None:
             qid, self.pending_ask = self.pending_ask, None
-            self.input.setPlaceholderText(f"Type to {persona.name(self.app.settings)}…")
             if text:
                 self.add_message(text, mine=True)
+            self.lock(qid)
             self.app.brain.answer(qid, text)
             return
         if text:
-            self.add_message(text, mine=True)      # shows at once, even while Shiro is busy
+            self.add_message(text, mine=True)      # shows at once, even while Jarvis is busy
+            self.lock_voice_card()
             self.app.brain.send_text(text)
 
-    # -- opening and closing with a little zoom from the icon
-    def open_from(self, icon_rect, target):
-        end = QRect(target, self.size())
-        start = QRect(icon_rect.center() - QPoint(40, 40), self.size() * 0.2)
+    # -- opening and closing: fade and a short slide (moving is cheap; resizing is not)
+    def open_at(self, target):
         self.setWindowOpacity(0.0)
-        self.setGeometry(start)
+        self.move(target + QPoint(0, 18))
         self.show()
-        self.raise_()
-        self.activateWindow()
-        self.input.setFocus()
+        self._animate(target + QPoint(0, 18), target, 0.0, 1.0, QEasingCurve.Type.OutCubic)
+        QTimer.singleShot(60, self.take_keyboard)
+        QTimer.singleShot(300, self.take_keyboard)
+
+    def close_down(self):
+        self._animate(self.pos(), self.pos() + QPoint(0, 14), self.windowOpacity(), 0.0,
+                      QEasingCurve.Type.InCubic, done=self.hide)
+
+    def _animate(self, start, end, fade_from, fade_to, curve, done=None):
         self.anim = QParallelAnimationGroup(self)
-        for prop, a, b, ms in ((b"geometry", start, end, 260), (b"windowOpacity", 0.0, 1.0, 200)):
+        for prop, a, b, ms in ((b"pos", start, end, 200), (b"windowOpacity", fade_from, fade_to, 180)):
             anim = QPropertyAnimation(self, prop, self)
             anim.setDuration(ms)
             anim.setStartValue(a)
             anim.setEndValue(b)
-            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            anim.setEasingCurve(curve)
             self.anim.addAnimation(anim)
+        if done:
+            self.anim.finished.connect(done)
         self.anim.start()
-        QTimer.singleShot(60, self.take_keyboard)
-        QTimer.singleShot(300, self.take_keyboard)
 
     def take_keyboard(self):
         self.raise_()
         self.activateWindow()
         self.input.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
 
-    def close_to(self, icon_rect):
-        end = QRect(icon_rect.center() - QPoint(40, 40), self.size() * 0.2)
-        self.anim = QParallelAnimationGroup(self)
-        for prop, a, b in ((b"geometry", self.geometry(), end), (b"windowOpacity", 1.0, 0.0)):
-            anim = QPropertyAnimation(self, prop, self)
-            anim.setDuration(200)
-            anim.setStartValue(a)
-            anim.setEndValue(b)
-            anim.setEasingCurve(QEasingCurve.Type.InCubic)
-            self.anim.addAnimation(anim)
-        self.anim.finished.connect(self.hide)
-        self.anim.start()
-
 
 # ---------------------------------------------------------------- the app
 
-class ShiroApp:
+class JarvisApp:
     def __init__(self, settings, brain_factory, state_file, log):
         self.qt = QApplication.instance() or QApplication([])
         self.qt.setQuitOnLastWindowClosed(False)
-        light_theme(self.qt)       # Shiro's own colours, even when Windows is in dark mode
+        light_theme(self.qt)       # Jarvis's own colours, even when Windows is in dark mode
         self.settings = settings
         self.state_file = state_file
         self.log = log
@@ -601,7 +733,11 @@ class ShiroApp:
         self.chat = ChatWindow(self)
         x, y = self._saved_position()
         self.icon.move(x, y)
+        self.hidden_for_fullscreen = False
+        self.fullscreen_check = QTimer(interval=1500, timeout=self.keep_out_of_the_way)
+        self.fullscreen_check.start()
         self.icon.set_state("starting")
+        self.chat.set_status("starting", look.state_words("starting", self.brain.wake_phrase()))
         self.icon.show()
 
     # -- remembering where the icon was
@@ -623,43 +759,86 @@ class ShiroApp:
             except OSError:
                 pass
 
+    # -- full-screen videos and games: hide, and draw nothing, until they're done
+    def keep_out_of_the_way(self, busy=None):
+        busy = fullscreen_app_running() if busy is None else busy
+        if busy and not self.hidden_for_fullscreen and not self.chat.isVisible():
+            self.hidden_for_fullscreen = True
+            self.icon.pause(True)
+            self.icon.hide()
+            self.bubbles.clear()
+            self.log("(hidden: something is full screen)")
+        elif not busy and self.hidden_for_fullscreen:
+            self.hidden_for_fullscreen = False
+            self.icon.show()
+            self.icon.pause(False)
+
     # -- chat window
     def open_chat(self):
         if self.chat.isVisible():
-            self.chat.raise_()
-            self.chat.activateWindow()
+            self.chat.take_keyboard()
             return
         self.bubbles.clear()
         x, y = look.place_chat(self.icon.x(), self.icon.y(), screen_rect(self.icon.geometry().center()))
-        self.chat.open_from(self.icon.geometry(), QPoint(x - 12, y - 12))   # -12: the shadow margin
+        m = ChatWindow.MARGIN
+        self.chat.open_at(QPoint(x - m, y - m))
 
     def close_chat(self):
         if self.chat.isVisible():
-            self.chat.close_to(self.icon.geometry())
+            self.chat.close_down()
 
     def toggle_chat(self):
         self.close_chat() if self.chat.isVisible() else self.open_chat()
 
-    # -- right-click menu
+    # -- right-click menu: dark and rounded, like the orb
+    MENU_STYLE = """
+    QMenu { background: #0e1621; border: 1px solid #22364d; border-radius: 12px; padding: 6px;
+            font: 10pt "Segoe UI"; color: #e3ebf3; }
+    QMenu::item { padding: 8px 22px 8px 10px; border-radius: 8px; margin: 1px 0; }
+    QMenu::item:selected { background: #15324a; color: #ffffff; }
+    QMenu::item:disabled { color: #8fb0c9; background: transparent; }
+    QMenu::separator { height: 1px; background: #22364d; margin: 5px 8px; }
+    QMenu::icon { padding-left: 6px; }
+    QMenu::indicator { width: 0; height: 0; }
+    """
+
+    def _dot(self, colour, size=10):
+        image = QPixmap(size, size)
+        image.fill(Qt.GlobalColor.transparent)
+        p = QPainter(image)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(colour))
+        p.drawEllipse(1, 1, size - 2, size - 2)
+        p.end()
+        return QIcon(image)
+
     def show_menu(self, point):
         menu = QMenu()
+        menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.NoDropShadowWindowHint)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)     # lets the corners be round
+        menu.setStyleSheet(self.MENU_STYLE)
         name = persona.name(self.settings)
-        status = QAction(f"{name}: {look.state_words(self.icon.state, self.brain.wake_phrase())}", menu, enabled=False)
+        state = self.icon.state
+        status = QAction(self._dot(look.STATE_COLOURS.get(state, "#7f9cb8")),
+                         f"{name} · {look.state_words(state, self.brain.wake_phrase())}", menu, enabled=False)
         menu.addAction(status)
         menu.addSeparator()
-        menu.addAction("Open chat", self.open_chat)
-        if self.icon.state not in {"asleep", "text-only", "starting", "waiting", "error"}:
-            menu.addAction("Test microphone", self.test_microphone)
-        if self.icon.state == "asleep":
-            menu.addAction("Wake (microphone on)", self.brain.wake)
-        elif self.icon.state != "text-only":
-            menu.addAction("Sleep (microphone off)", self.brain.sleep)
-        at_login = QAction("Start when I sign in", menu, checkable=True, checked=startup.shortcut_path().exists())
-        at_login.toggled.connect(self.toggle_startup)
+        menu.addAction("💬   Open chat", self.open_chat)
+        if state not in {"asleep", "text-only", "starting", "waiting", "error"}:
+            menu.addAction("🎤   Test microphone", self.test_microphone)
+        if state == "asleep":
+            menu.addAction("☀️   Wake (microphone on)", self.brain.wake)
+        elif state != "text-only":
+            menu.addAction("🌙   Sleep (microphone off)", self.brain.sleep)
+        on = startup.shortcut_path().exists()
+        at_login = QAction(("✅   " if on else "⬜   ") + "Start when I sign in", menu)
+        at_login.triggered.connect(lambda: self.toggle_startup(not on))
         menu.addAction(at_login)
-        menu.addAction("Show log", lambda: os.startfile(self.log.path))  # noqa: S606
+        menu.addAction("📄   Show log", lambda: os.startfile(self.log.path))  # noqa: S606
         menu.addSeparator()
-        menu.addAction(f"Quit {name}", self.quit)
+        menu.addAction(f"⏻   Quit {name}", self.quit)
         menu.exec(point)
 
     def test_microphone(self):
@@ -677,28 +856,33 @@ class ShiroApp:
         chat_open = self.chat.isVisible()
         if name == "state":
             self.icon.set_state(data["value"])
-            if data["value"] == "hearing" and not chat_open:
+            self.chat.set_status(data["value"], look.state_words(data["value"], self.brain.wake_phrase()))
+            if data["value"] == "hearing" and not chat_open and not self.hidden_for_fullscreen:
                 self.bubbles.add("Listening…", mine=False)
-            self.chat.status.setText(look.state_words(data["value"], self.brain.wake_phrase()))
         elif name == "heard":
             if data.get("source") == "chat":       # already shown when you pressed Enter
                 return
+            self.chat.lock_voice_card()
             self.chat.add_message(data["text"], mine=True)
-            if not chat_open:
+            if not chat_open and not self.hidden_for_fullscreen:
                 self.bubbles.add(data["text"], mine=True)
         elif name == "reply":
             self.chat.add_message(data["text"], mine=False)
-            if not chat_open:
+            if not chat_open and not self.hidden_for_fullscreen:
                 self.bubbles.add(data["text"], mine=False)
         elif name == "action":
-            self.chat.add_small(data["text"])
+            self.chat.add_small(data["text"], ok=data.get("ok", True))
         elif name == "notice":
             self.chat.add_small(data["text"], centre=True)
-            if not chat_open:
+            if not chat_open and not self.hidden_for_fullscreen:
                 self.bubbles.add(data["text"], mine=False)
         elif name == "question":
-            self.chat.add_question(data["id"], data["kind"], data["text"], data["options"])
-            self.open_chat()       # typed questions need the window
+            voice = data.get("voice", False)
+            self.chat.add_question(data["id"], data["kind"], data["text"], data["options"], voice=voice)
+            if not voice:
+                self.open_chat()       # typed questions need the window; spoken ones can be answered aloud
+        elif name == "answered":
+            self.chat.lock(data["id"])
         elif name == "quit":
             QTimer.singleShot(300, self.quit)
 

@@ -121,6 +121,8 @@ def test_made_up_phrases_from_silence_are_dropped():
         assert clean_transcript(junk) == "", junk
     assert clean_transcript("Thank you for opening Brave") == "Thank you for opening Brave"
     assert clean_transcript("open android folder") == "open android folder"
+    for number in ("7.", "12", " 3!"):                       # a spoken list choice, seen in a real log
+        assert clean_transcript(number) == number
 
 
 def test_recorder_uses_a_known_background_level():
@@ -136,9 +138,9 @@ def test_recorder_uses_a_known_background_level():
 def test_wake_phrase_from_a_built_in_name_or_your_own_model():
     from agent.voice.wake import is_model_file, phrase_for
     assert phrase_for("hey_jarvis") == "Hey Jarvis"
-    assert phrase_for("models/wake/hey_shiro.onnx") == "Hey Shiro"
-    assert phrase_for(r"P:\models\Hey-Shiro_v0.1.tflite") == "Hey Shiro"
-    assert is_model_file("x/hey_shiro.onnx") and not is_model_file("hey_jarvis")
+    assert phrase_for("models/wake/hey_jarvis.onnx") == "Hey Jarvis"
+    assert phrase_for(r"P:\models\Hey-Jarvis_v0.1.tflite") == "Hey Jarvis"
+    assert is_model_file("x/hey_jarvis.onnx") and not is_model_file("hey_jarvis")
     from agent.voice.__main__ import voice_settings
-    assert voice_settings({"voice": {"wake_word": "models/wake/hey_shiro.onnx"}})["wake_phrase"] == "Hey Shiro"
-    assert voice_settings({"voice": {"wake_phrase": "Shiro"}})["wake_phrase"] == "Shiro"
+    assert voice_settings({"voice": {"wake_word": "models/wake/hey_jarvis.onnx"}})["wake_phrase"] == "Hey Jarvis"
+    assert voice_settings({"voice": {"wake_phrase": "Jarvis"}})["wake_phrase"] == "Jarvis"

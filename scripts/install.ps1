@@ -1,4 +1,4 @@
-# Installs everything Shiro needs, then starts him. Run it with "Install Shiro.cmd".
+# Installs everything Jarvis needs, then starts him. Run it with "Install Jarvis.cmd".
 # Safe to run again: every step skips what is already done.
 #
 #   1. Python 3.12            (winget, per-user, no admin)
@@ -7,7 +7,7 @@
 #   4. The AI model           (ollama pull, a few GB, once)
 #   5. Voice files            (wake word, speech recognition, the voice)
 #   6. App icon + shortcuts   (Start menu, Desktop, start at sign-in)
-#   7. Start Shiro
+#   7. Start Jarvis
 param([switch]$NoStart)
 
 # 'Continue' on purpose: in Windows PowerShell, 'Stop' turns any warning a program prints
@@ -46,7 +46,7 @@ function Winget-Install($id, $what, [string[]]$extra = @()) {
     Refresh-Path
 }
 
-Write-Host 'Installing Shiro. You can leave this window alone; it closes by itself when done.' -ForegroundColor White
+Write-Host 'Installing Jarvis. You can leave this window alone; it closes by itself when done.' -ForegroundColor White
 
 # Files from a downloaded zip carry a "came from the internet" mark, and Windows then asks
 # about every script. They are the files you chose to install, so clear the mark once.
@@ -141,31 +141,35 @@ if ($have) {
 # ------------------------------------------------------------------ 5. Voice files
 Step 5 'Voice files (wake word, speech recognition, the voice)'
 & $VenvPy -m agent.voice download
-if ($LASTEXITCODE -ne 0) { Warn 'voice files did not download; Shiro will work by typing. Run this again later.' }
+if ($LASTEXITCODE -ne 0) { Warn 'voice files did not download; Jarvis will work by typing. Run this again later.' }
 else { Ok 'voice ready' }
 
 # ------------------------------------------------------------------ 6. Icon and shortcuts
 Step 6 'App icon and shortcuts'
 & $VenvPy -m agent.app --make-icon | Out-Null
-$Icon = Join-Path $Root 'assets\shiro.ico'
+$Icon = Join-Path $Root 'assets\jarvis.ico'
 function New-Shortcut($path) {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
     $s.TargetPath = $VenvPyw
     $s.Arguments = '-m agent.app'
     $s.WorkingDirectory = $Root
     if (Test-Path $Icon) { $s.IconLocation = "$Icon,0" }
-    $s.Description = 'Shiro, your local voice assistant'
+    $s.Description = 'Jarvis, your local voice assistant'
     $s.Save()
 }
 $StartupDir = [Environment]::GetFolderPath('Startup')
-Remove-Item (Join-Path $StartupDir 'Local Voice Agent.lnk') -ErrorAction SilentlyContinue   # the old tray one
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Shiro.lnk')
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Shiro.lnk')
-New-Shortcut (Join-Path $StartupDir 'Shiro.lnk')
+# earlier names of the same app
+foreach ($old in 'Local Voice Agent.lnk', 'Shiro.lnk') { Remove-Item (Join-Path $StartupDir $old) -ErrorAction SilentlyContinue }
+foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
+    Remove-Item (Join-Path $dir 'Shiro.lnk') -ErrorAction SilentlyContinue
+}
+New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Jarvis.lnk')
+New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis.lnk')
+New-Shortcut (Join-Path $StartupDir 'Jarvis.lnk')
 Ok 'Start menu, Desktop, and start at sign-in'
 
 # ------------------------------------------------------------------ 7. Start
-Step 7 'Starting Shiro'
+Step 7 'Starting Jarvis'
 # an older copy (tray or app) would block the new one: stop it first
 Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match 'agent\.(tray|app)' } |

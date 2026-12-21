@@ -38,3 +38,18 @@ def test_clear_commands_skip_the_model(settings, said, expected):
 ])
 def test_everything_else_goes_to_the_model(settings, said):
     assert match(said, settings) is None
+
+
+def test_full_stop_from_speech_recognition_does_not_stick_to_names(tmp_path):
+    from agent.actions import DryRunSystem, Tools
+    from agent.core import Agent
+    seen = []
+    class Spy(Tools):
+        def call(self, name, args):
+            seen.append((name, args))
+            return super().call(name, args)
+    settings = {"apps": {}, "games": {}, "sites": {}, "modes": {}, "model": "x",
+                "agent": {"vscode_state": "", "shortcut_folders": []}}
+    agent = Agent(settings, Spy(settings, system=DryRunSystem(echo=False), root=tmp_path), client=None)
+    agent.handle("Open Android folder.")
+    assert seen[0] == ("open_folder", {"path": "Android"})

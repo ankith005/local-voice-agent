@@ -1,4 +1,4 @@
-"""Start Shiro when you sign in to Windows: a shortcut in your Startup folder.
+"""Start Jarvis when you sign in to Windows: a shortcut in your Startup folder.
 
     python -m agent.app --install-startup     (or the app's right-click menu)
     python -m agent.app --remove-startup
@@ -12,8 +12,8 @@ from pathlib import Path
 
 from agent.settings import ROOT
 
-SHORTCUT_NAME = "Shiro.lnk"
-OLD_NAMES = ("Local Voice Agent.lnk",)      # the tray version's shortcut, replaced by the app's
+SHORTCUT_NAME = "Jarvis.lnk"
+OLD_NAMES = ("Local Voice Agent.lnk", "Shiro.lnk")   # earlier names, replaced by Jarvis.lnk
 APP_ARGUMENTS = "-m agent.app"
 
 
@@ -38,7 +38,7 @@ def _ps_quote(value):
 
 
 def icon_file(root=ROOT):
-    return Path(root) / "assets" / "shiro.ico"
+    return Path(root) / "assets" / "jarvis.ico"
 
 
 def install_script(link, target, workdir, arguments=APP_ARGUMENTS, icon=None):
@@ -48,7 +48,7 @@ def install_script(link, target, workdir, arguments=APP_ARGUMENTS, icon=None):
         "$s.TargetPath = " + _ps_quote(target),
         "$s.Arguments = " + _ps_quote(arguments),
         "$s.WorkingDirectory = " + _ps_quote(workdir),
-        "$s.Description = " + _ps_quote("Shiro, your local voice assistant"),
+        "$s.Description = " + _ps_quote("Jarvis, your local voice assistant"),
     ]
     if icon:
         lines.append("$s.IconLocation = " + _ps_quote(f"{icon},0"))

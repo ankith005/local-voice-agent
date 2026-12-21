@@ -1,4 +1,4 @@
-"""Shiro in the background: a tray icon by the clock, no console window.
+"""Jarvis in the background: a tray icon by the clock, no console window.
 
     .venv\\Scripts\\pythonw -m agent.tray          run it (pythonw = no window)
     (start at sign-in now belongs to the app: python -m agent.app --install-startup)
@@ -44,7 +44,7 @@ def single_instance(port=LOCK_PORT):
 
 
 class Log:
-    """Writes to logs/shiro.log (and the console, if there is one)."""
+    """Writes to logs/jarvis.log (and the console, if there is one)."""
 
     def __init__(self, path):
         self.path = path
@@ -63,18 +63,11 @@ class Log:
 
 
 def icon_image(state, size=64):
-    """A round dot in the state's colour with a little ear: a dog-ish face."""
-    from PIL import Image, ImageDraw  # noqa: PLC0415
-    colour = STATES.get(state, STATES["starting"])[0]
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((6, 10, size - 6, size - 2), fill=colour + (255,))
-    draw.polygon([(10, 22), (14, 0), (28, 14)], fill=colour + (255,))          # ears
-    draw.polygon([(size - 10, 22), (size - 14, 0), (size - 28, 14)], fill=colour + (255,))
-    eye = (255, 255, 255, 255)
-    draw.ellipse((20, 28, 28, 36), fill=eye)
-    draw.ellipse((size - 28, 28, size - 20, 36), fill=eye)
-    return image
+    """The Jarvis orb in the state's colour (the same drawing as the app's icon)."""
+    from agent.app.icon import render_orb  # noqa: PLC0415
+    look_state = {"asleep": "asleep", "error": "error", "thinking": "thinking", "speaking": "speaking",
+                  "waiting": "waiting", "listening": "listening"}.get(state, "starting")
+    return render_orb(look_state, 0.4, size)
 
 
 # ---------------------------------------------------------------- the app
@@ -199,7 +192,7 @@ def load_parts(settings, log):
     return {
         "agent": agent, "tools": tools,
         "speaker": Speaker(model, v["effect"]),
-        "stt": Transcriber(v["stt_model"], hints=known_names(settings)),
+        "stt": Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"]),
         "wake": WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"]),
         "microphone": lambda: Microphone(v["input_device"]),
         "beep": beep,
@@ -237,7 +230,7 @@ def main(argv=None):
         print("It's already running (look for the tray icon by the clock).")
         return 1
     settings = load_settings()
-    log = Log(ROOT / "logs" / "shiro.log")
+    log = Log(ROOT / "logs" / "jarvis.log")
     log(f"--- {persona.name(settings)} starting ({time.strftime('%Y-%m-%d')})")
     try:
         import pystray  # noqa: F401, PLC0415

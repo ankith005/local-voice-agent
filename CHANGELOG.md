@@ -3,24 +3,50 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
-## v0.2.0 – Voice and the desktop app
+## v0.2.0 – Voice and the desktop app (2026-12-21)
 
-Shiro can now hear you, talk back, and lives on your desktop.
+Jarvis can now hear you, talk back, and lives on your desktop.
 
 ### New
-- **The desktop app.** A small Shiro face floats above your windows. Click him for a chat
+- **The desktop app.** A small glowing Jarvis orb floats above your windows. Click him for a chat
   window, drag him anywhere, right-click for Sleep/Wake, Start when I sign in, Show log
   and Quit. A ring around him shows whether he's listening, thinking, speaking or asleep.
 - **Voice.** Say "Hey Jarvis", then a command. He answers out loud, and with the chat
   closed, what you said and his reply appear as speech bubbles above him. His questions
   ("May I look inside…?", "Which folder?") are spoken, and you answer by voice, or with
   buttons in the chat window.
-- **One-click install.** `Install Shiro.cmd` sets up everything: Python, Ollama, the AI
-  model, the voice files and the shortcuts. `Uninstall Shiro.cmd` removes him again.
+- **One-click install.** `Install Jarvis.cmd` sets up everything: Python, Ollama, the AI
+  model, the voice files and the shortcuts. `Uninstall Jarvis.cmd` removes him again.
 - **Sleep.** "Go to sleep" turns the microphone off completely until you choose Wake.
-- **Meet Shiro.** Ask "who are you?". Rename him anytime: "call yourself Max".
+- **Close apps and games:** "close endless space 2", "quit spotify". He asks first, then
+  closes the window the gentle way, like clicking its X.
+- **Meet Jarvis.** Ask "who are you?". Rename him anytime: "call yourself Max".
 - **Voice tools** for tuning: `python -m agent.voice check` tests the microphone, speech,
   wake word and speech recognition, and `check wake` suggests a sensitivity for your voice.
+
+- **Stop anything:** "leave it", "cancel" or "never mind" ends the whole task, at any step.
+- **Folders by voice:** "the 7th one", names heard a bit wrong ("loadcamp" for loadkom),
+  chains ("android, then loadkom, then web app"), and "open X" inside the folder you're in.
+- **Smoother and nicer app:** cached drawing at 60 fps, no blur effects, a chat window with
+  status, "thinking" dots, suggestions, and clickable answers for spoken questions too.
+
+- **Meet Jarvis:** the assistant is now called Jarvis (matching the "Hey Jarvis" wake word),
+  drawn as a glowing orb with turning rings that speed up when you hover.
+- **Follow-ups:** after a spoken command he asks "Anything else?" and keeps listening;
+  "the same folder" means the one you just used.
+- **Lighter:** hides during full-screen videos and games, fewer frames when idle, and the
+  model leaves the graphics card after 5 idle minutes (`use_gpu: false` keeps it off).
+
+- **Every window counts:** two VS Code windows or several terminals are separate choices, with
+  "All of them"; "close the terminals you opened" closes them with what runs in them.
+- **VS Code already open?** He asks: a new window, add to the current one, or replace.
+- **Hears better:** speech recognition weighs a few readings and knows your app and folder names;
+  saying "Hey Jarvis" twice, when the first is only almost heard, wakes him.
+
+- **Knows what day it is** (and says the time); knows who built him and what he runs on.
+- **"Stop the timer"**, and "go to sleep" understood inside longer sentences.
+
+- **One tab per site:** searching YouTube or Amazon again reuses the tab already showing it.
 
 ### Fixed along the way
 - Replies are spoken in full; only long lists are shortened. Emojis aren't read aloud.

@@ -39,7 +39,7 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [x] Runs in the background from sign-in, tray icon, "go to sleep" closes the mic
 - [x] Checked on the laptop: tray, sleep/wake, start at sign-in
 - [x] 2c: desktop app: floating draggable face with animations, speech bubbles, chat window
-      with clickable questions; one-click installer (`Install Shiro.cmd`)
+      with clickable questions; one-click installer (`Install Jarvis.cmd`)
 - [ ] Checked on the laptop: installer from scratch, app, bubbles, chat
 - [ ] Later: nicer graphics (animated character)
 

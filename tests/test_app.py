@@ -73,7 +73,7 @@ def test_installer_is_plain_ascii_for_windows_powershell():
     from agent.settings import ROOT
     script = (ROOT / "scripts" / "install.ps1").read_bytes()
     assert all(b < 128 for b in script), "Windows PowerShell 5.1 misreads non-ASCII in scripts without a BOM"
-    assert (ROOT / "Install Shiro.cmd").exists() and (ROOT / "Uninstall Shiro.cmd").exists()
+    assert (ROOT / "Install Jarvis.cmd").exists() and (ROOT / "Uninstall Jarvis.cmd").exists()
     text = script.decode("ascii")
     for step in ("Python.Python.3.12' 'Python 3.12' @('--scope', 'user')", "'Ollama.Ollama'", "pull $Model",
                  "agent.voice download", "--make-icon", "GetFolderPath('Startup')", "-m', 'agent.app'"):
@@ -81,11 +81,49 @@ def test_installer_is_plain_ascii_for_windows_powershell():
 
 
 def test_state_words_use_the_wake_phrase():
-    assert look.state_words("listening", "Hey Shiro") == 'listening for "Hey Shiro"'
-    assert look.state_words("thinking", "Hey Shiro") == "thinking"
+    assert look.state_words("listening", "Hey Jarvis") == 'listening for "Hey Jarvis"'
+    assert look.state_words("thinking", "Hey Jarvis") == "thinking"
 
 
 def test_bubbles_never_cover_the_face():
     for bubble_h in (40, 90, 200):
         x, y = look.place_bubbles(900, 600, 280, bubble_h, SCREEN)
         assert y + bubble_h - 14 <= 600 + 4       # the visible bubble (above its 14 px margin) ends above the icon
+
+
+def test_orb_frames_for_every_state():
+    for state in look.STATE_COLOURS:
+        calm, hovered = look.orb_frame(state, 1.0), look.orb_frame(state, 1.0, hover=True)
+        assert calm["arcs"] and calm["core"][0] > 10
+        if state != "asleep":
+            assert hovered["glow"][2] > calm["glow"][2]                 # brighter on hover
+    one, later = look.orb_frame("listening", 0.0), look.orb_frame("listening", 1.0)
+    assert one["arcs"][0][2] != later["arcs"][0][2]                    # the rings turn
+
+
+def test_app_icon_is_drawn():
+    import pytest
+    pytest.importorskip("PIL")
+    from agent.app.icon import render_orb
+    image = render_orb("listening", 0.4, 64)
+    assert image.size == (64, 64) and image.getpixel((32, 32))[3] == 255
+
+
+def test_frame_rate_fits_what_is_happening():
+    assert look.frame_interval("listening") == 40                      # idle: ~25 fps
+    assert look.frame_interval("listening", hover=True) == 16          # hover: smooth
+    assert look.frame_interval("thinking") == 16
+    assert look.frame_interval("asleep") == 100
+    assert look.frame_interval("asleep", animating=True) == 16         # a click still animates smoothly
+
+
+def test_fullscreen_check_is_safe_off_windows():
+    from agent.app.desktop import fullscreen_app_running
+    assert fullscreen_app_running() in (True, False)
+
+
+def test_model_memory_and_processor_only_options():
+    from agent.llm import LLM
+    assert LLM(None, "m").keep_alive == "5m"
+    assert "num_gpu" not in LLM(None, "m").options
+    assert LLM(None, "m", {"use_gpu": False}).options["num_gpu"] == 0

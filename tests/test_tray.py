@@ -103,7 +103,7 @@ def test_worker_waits_for_ollama_then_sleeps_and_quits(tmp_path):
             raise ConnectionError("not running")
         return {"agent": Agent(), "tools": Tools(), "speaker": Speaker(), "stt": STT(["go to sleep"]),
                 "wake": Wake(), "microphone": Mic}
-    app = tray.TrayApp({}, tray.Log(tmp_path / "shiro.log"), make_parts=make_parts, retry_seconds=0)
+    app = tray.TrayApp({}, tray.Log(tmp_path / "jarvis.log"), make_parts=make_parts, retry_seconds=0)
     worker = threading.Thread(target=app.work, daemon=True)
     worker.start()
     for _ in range(200):                       # wait until it has fallen asleep
@@ -115,24 +115,24 @@ def test_worker_waits_for_ollama_then_sleeps_and_quits(tmp_path):
     app.quit()
     worker.join(2)
     assert not worker.is_alive()
-    log = (tmp_path / "shiro.log").read_text(encoding="utf-8")
+    log = (tmp_path / "jarvis.log").read_text(encoding="utf-8")
     assert "Waiting for Ollama" in log and "asleep" in log
 
 
 def test_worker_error_is_logged_not_raised(tmp_path):
     def broken(settings, log):
         raise FileNotFoundError("Voice files missing")
-    app = tray.TrayApp({}, tray.Log(tmp_path / "shiro.log"), make_parts=broken)
+    app = tray.TrayApp({}, tray.Log(tmp_path / "jarvis.log"), make_parts=broken)
     app.work()
     assert app.state == "error"
-    assert "Voice files missing" in (tmp_path / "shiro.log").read_text(encoding="utf-8")
+    assert "Voice files missing" in (tmp_path / "jarvis.log").read_text(encoding="utf-8")
 
 
 def test_icon_for_every_state():
     pytest.importorskip("PIL")
     for state in tray.STATES:
         image = tray.icon_image(state)
-        assert image.size == (64, 64) and image.getpixel((32, 50))[:3] == tray.STATES[state][0]
+        assert image.size == (64, 64) and image.getpixel((32, 32))[3] == 255     # a solid orb in the middle
 
 
 def test_only_one_copy_runs():
@@ -149,7 +149,7 @@ def test_startup_shortcut_script_quotes_paths():
     assert "CreateShortcut('C:" in script and "O''Neil" in script
     assert "$s.Arguments = '-m agent.app'" in script and script.endswith("$s.Save()")
     assert "IconLocation" not in script
-    icon = Path("P:/a b/shiro.ico")      # written with \ on Windows, / elsewhere
+    icon = Path("P:/a b/jarvis.ico")      # written with \ on Windows, / elsewhere
     assert f"$s.IconLocation = '{icon},0'" in startup.install_script(Path("x.lnk"), Path("y.exe"), Path("z"), icon=icon)
 
 

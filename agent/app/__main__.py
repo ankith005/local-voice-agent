@@ -1,11 +1,11 @@
-"""Shiro, the desktop app: a floating face, speech bubbles and a chat window.
+"""Jarvis, the desktop app: a floating face, speech bubbles and a chat window.
 
     .venv\\Scripts\\pythonw -m agent.app                run it (pythonw = no console window)
     .venv\\Scripts\\python  -m agent.app --install-startup   start it when you sign in
     .venv\\Scripts\\python  -m agent.app --remove-startup
-    .venv\\Scripts\\python  -m agent.app --make-icon         (re)draw assets\\shiro.ico
+    .venv\\Scripts\\python  -m agent.app --make-icon         (re)draw assets\\jarvis.ico
 
-The first time, use "Install Shiro.cmd" in the project folder: it installs everything.
+The first time, use "Install Jarvis.cmd" in the project folder: it installs everything.
 If a Python package goes missing later, the app installs it again by itself.
 """
 import argparse
@@ -53,7 +53,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--install-startup", action="store_true", help="start it when you sign in to Windows")
     ap.add_argument("--remove-startup", action="store_true", help="stop starting it at sign-in")
-    ap.add_argument("--make-icon", action="store_true", help="draw the app icon (assets\\shiro.ico)")
+    ap.add_argument("--make-icon", action="store_true", help="draw the app icon (assets\\jarvis.ico)")
     args = ap.parse_args(argv)
 
     from agent import startup  # noqa: PLC0415
@@ -69,9 +69,9 @@ def main(argv=None):
     from agent.tray import Log, single_instance  # noqa: PLC0415
     lock = single_instance()
     if lock is None:
-        print("Shiro is already running (look for the floating face).")
+        print("Jarvis is already running (look for the floating face).")
         return 1
-    log = Log(ROOT / "logs" / "shiro.log")
+    log = Log(ROOT / "logs" / "jarvis.log")
     log(f"--- app starting ({time.strftime('%Y-%m-%d %H:%M')})")
 
     missing = missing_requirements()
@@ -81,11 +81,11 @@ def main(argv=None):
         importlib.invalidate_caches()
 
     from agent.app.brain import Brain  # noqa: PLC0415
-    from agent.app.ui import ShiroApp  # noqa: PLC0415
+    from agent.app.ui import JarvisApp  # noqa: PLC0415
     from agent.settings import load_settings  # noqa: PLC0415
 
     settings = load_settings()
-    app = ShiroApp(settings, lambda emit: Brain(settings, emit, log=log), ROOT / "app.local.yaml", log)
+    app = JarvisApp(settings, lambda emit: Brain(settings, emit, log=log), ROOT / "app.local.yaml", log)
     code = app.run()
     log("--- app stopped")
     lock.close()

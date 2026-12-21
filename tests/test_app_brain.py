@@ -122,7 +122,7 @@ def make(answers=None, voice=None, agent_fails=0):
         if voice is None:
             raise FileNotFoundError("no microphone")
         return voice
-    brain = Brain({"assistant": {"name": "Shiro"}}, rec, load_agent, load_voice, log=lambda line: None, retry_seconds=0.01)
+    brain = Brain({"assistant": {"name": "Jarvis"}}, rec, load_agent, load_voice, log=lambda line: None, retry_seconds=0.01)
     rec.brain = brain
     return brain, rec, agent, tries
 
@@ -145,7 +145,7 @@ def test_typed_question_answered_by_click():
     assert wait_for(lambda: any(r["text"] == "Opened Brave." for r in rec.names("reply")))
     question = rec.names("question")[0]
     assert question["kind"] == "confirm" and question["text"] == "Add Brave?"
-    assert rec.names("action")[0]["text"] == "✓ open_app(name='brave')"
+    assert rec.names("action")[0]["text"] == "✓ open app: brave"
     brain.send_text("open android folder")
     assert wait_for(lambda: any(r["text"] == "Opened webApp." for r in rec.names("reply")))
     assert rec.names("question")[1]["options"] == ["backend", "webApp"]
@@ -188,7 +188,8 @@ def test_voice_command_is_shown_and_spoken():
     assert {"text": "open brave", "source": "voice"} in rec.names("heard")
     assert {"text": "yes", "source": "voice"} in rec.names("heard")       # the spoken answer shows too
     assert voice["speaker"].said[0] == "Add Brave?"                      # the question was spoken
-    assert rec.names("question") == []                                   # not sent to the window
+    cards = rec.names("question")                                        # clickable too, but answered aloud
+    assert [c["voice"] for c in cards] == [True] and cards[0]["id"] is None
     brain.quit()
 
 
@@ -317,3 +318,113 @@ def test_saying_the_wake_word_twice_gets_a_yes():
     states = [d["value"] for d in rec.names("state")]
     assert "hearing" in states and states.index("hearing") < states.index("thinking")
     brain.quit()
+
+
+def test_cancel_button_on_a_chat_question_stops_the_task():
+    from agent.app.brain import CANCEL_ANSWER
+    brain, rec, agent, _ = make()
+    brain.start()
+    brain.send_text("open brave")
+    assert wait_for(lambda: rec.names("question"))
+    brain.answer(rec.names("question")[0]["id"], CANCEL_ANSWER)
+    assert wait_for(lambda: any(r["text"] == "OK, I've stopped that." for r in rec.names("reply")))
+    brain.quit()
+
+
+def test_typing_while_a_chat_question_waits_answers_it():
+    brain, rec, agent, _ = make()
+    brain.start()
+    brain.send_text("open android folder")
+    assert wait_for(lambda: rec.names("question"))
+    brain.send_text("webApp")                       # typed, not clicked
+    assert wait_for(lambda: any(r["text"] == "Opened webApp." for r in rec.names("reply")))
+    assert rec.names("answered")
+    brain.quit()
+
+
+def test_follow_up_without_the_wake_word():
+    """Say "Hey Jarvis" once, then keep going: "Anything else?" until "that's it"."""
+    voice = voice_parts(["open webapp", "open a terminal there", "open the same folder in vs code",
+                         "no, that's it"], wakes=1)
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: "Okay." in voice["speaker"].said)
+    assert agent.heard == ["open webapp", "open a terminal there", "open the same folder in vs code"]
+    assert voice["speaker"].said.count("Anything else?") == 3
+    assert not any(r["text"] == "Anything else?" for r in rec.names("reply"))     # a note, not a chat message
+    brain.quit()
+
+
+def test_follow_up_ends_quietly_on_silence_and_can_be_turned_off():
+    voice = voice_parts(["tell me a joke"], wakes=1)                # then nothing more is said
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: voice["speaker"].said.count("Anything else?") == 1)
+    assert wait_for(lambda: brain.state == "listening")
+    assert agent.heard == ["tell me a joke"] and "Okay." not in voice["speaker"].said
+    brain.quit()
+    voice = voice_parts(["tell me a joke"], wakes=1)
+    brain, rec, agent, _ = make(voice=voice)
+    brain.settings["voice"] = {"follow_up": False}
+    brain.start()
+    assert wait_for(lambda: agent.heard == ["tell me a joke"])
+    time.sleep(0.1)
+    assert "Anything else?" not in voice["speaker"].said
+    brain.quit()
+
+
+def test_done_phrases():
+    from agent.app.brain import FOLLOW_UP_DONE
+    for words in ("no", "No.", "nope", "nothing else", "that's it", "that's all", "thanks", "thank you",
+                  "no thanks", "I'm done", "yes, that's it", "that's it Jarvis", "no, that's it", "nope, nothing"):
+        assert FOLLOW_UP_DONE.match(words), words
+    for words in ("open youtube", "no, open the other one", "thanks, now open spotify"):
+        assert not FOLLOW_UP_DONE.match(words), words
+
+
+class ScoredWake:
+    """A wake detector that gives scores, like openWakeWord."""
+    threshold = 0.33
+    def __init__(self, scores):
+        self.scores = list(scores)
+    def score(self, frame):
+        return self.scores.pop(0) if self.scores else 0.0
+    def reset(self):
+        pass
+
+
+def test_two_near_misses_wake_it_up():
+    from agent.app.brain import Brain
+    lines = []
+    brain = Brain({}, lambda *a, **k: None, log=lines.append)
+    wake = ScoredWake([0.25, 0.0, 0.28])
+    assert brain._woke(wake, None, now=10.0) is False            # first try: almost
+    assert brain._woke(wake, None, now=10.5) is False
+    assert brain._woke(wake, None, now=13.0) is True             # second try within 6 s
+    assert any("almost heard" in line for line in lines) and any("second try" in line for line in lines)
+
+
+def test_far_apart_near_misses_do_not():
+    from agent.app.brain import Brain
+    brain = Brain({}, lambda *a, **k: None, log=lambda line: None)
+    wake = ScoredWake([0.25, 0.25])
+    assert brain._woke(wake, None, now=10.0) is False
+    assert brain._woke(wake, None, now=30.0) is False            # 20 s later: a new first try
+    assert brain._woke(ScoredWake([0.9]), None, now=31.0) is True
+
+
+def test_transcriber_falls_back_without_hotwords():
+    from agent.voice.stt import Transcriber
+    calls = []
+    class OldWhisper:
+        def transcribe(self, audio, **options):
+            calls.append(options)
+            if "hotwords" in options:
+                raise TypeError("unexpected keyword argument 'hotwords'")
+            return [type("S", (), {"text": " Open WhatsApp."})()], None
+    stt = Transcriber.__new__(Transcriber)
+    stt.model, stt.beam_size, stt.hotwords_supported = OldWhisper(), 3, True
+    stt.set_hints(["WhatsApp", "loadkom"])
+    assert stt.transcribe(np.zeros(1600, np.int16)) == "Open WhatsApp."
+    assert calls[0]["hotwords"] == "WhatsApp, loadkom" and calls[0]["beam_size"] == 3
+    assert "hotwords" not in calls[1] and stt.hotwords_supported is False

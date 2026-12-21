@@ -33,3 +33,7 @@ games:
 # Extra sites (added to the ones in config.yaml).
 sites:
   local app: http://localhost:3000
+
+# Who built your assistant: his answer to "who created you?"
+# assistant:
+#   creator: Your Name

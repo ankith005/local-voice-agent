@@ -1,34 +1,32 @@
-# Your own wake word ("Hey Shiro")
+# Your own wake word
 
-Shiro wakes up to **"Hey Jarvis"** because that's one of openWakeWord's ready-made
-models. You can train a model for any phrase, once, in about an hour, for free, on Google
-Colab (Google's free cloud computers). Nothing from your PC is uploaded: the training uses
-made-up voices (synthetic speech), not yours.
+The assistant wakes up to **"Hey Jarvis"**, one of openWakeWord's ready-made models, which
+matches his default name. If you rename him (say, "call yourself Max") and want **"Hey Max"**
+instead, you can train a wake word model for any phrase, once, on Google Colab (Google's free
+cloud computers). The training uses made-up voices, not yours, so nothing from your PC is uploaded.
 
 ## 1. Train it
 
-1. Open a working openWakeWord training notebook on Colab. The original one from 2023
-   no longer runs as-is; the Home Assistant community keeps a fixed version:
-   https://community.home-assistant.io/t/colab-notebooks-to-train-your-custom-openwakeword-or-microwakeword/1026635
-   (use the **openWakeWord** one, not microWakeWord).
-2. Set the phrase to **`hey shiro`**. Two words work much better than one: a single short
-   word like "shiro" is easily confused with "zero" or "hero", so it wakes up by mistake more.
-3. Choose *Runtime → Run all* and wait (about an hour).
-4. Download the `.onnx` file it makes, e.g. `hey_shiro.onnx`.
+1. Open a training notebook that works on today's Colab. The original 2023 notebook no longer
+   runs as-is; community-maintained fixes appear on GitHub (search "openwakeword colab 2026").
+   Colab's Python changes over time, so expect to need a recent one.
+2. *Runtime → Change runtime type → T4 GPU* (free).
+3. Set the phrase (e.g. `hey max`) and the model name (e.g. `hey_max`) in the settings cell.
+   Two words work much better than one.
+4. *Runtime → Run all*, keep the tab in front and the laptop awake (1.5–3 hours).
+5. Download the `.onnx` file (and the `.onnx.data` file next to it, if there is one).
 
 ## 2. Use it
 
-1. Put it in the Shiro folder at `models\wake\hey_shiro.onnx`.
+1. Put the file(s) in the project folder under `models\wake\`.
 2. In `config.local.yaml`, inside your existing `voice:` section:
    ```yaml
    voice:
-     wake_word: models/wake/hey_shiro.onnx
+     wake_word: models/wake/hey_max.onnx
    ```
-   The app, the bubbles and the menus now say "Hey Shiro".
-3. Tune it for your voice: `.venv\Scripts\python -m agent.voice check wake` and put the
-   `wake_threshold` it suggests in the same section.
-4. Restart Shiro.
+3. Tune it: `.venv\Scripts\python -m agent.voice check wake`, then add the `wake_threshold` it
+   suggests to the same section.
+4. Restart. The app, bubbles and menus now say the new phrase.
 
-A home-made model is usually less accurate than the ready-made "Hey Jarvis". If it wakes
-up by mistake, raise `wake_threshold`; if it misses you, lower it, or train again with more
-examples (the notebook has a setting for that).
+A home-made model is usually less accurate than the ready-made "Hey Jarvis". To go back, remove
+the `wake_word:` line.

@@ -7,7 +7,11 @@
     4. Action tools ("open spotify") reply with a short sentence. Information tools
        ("search my notes") hand their findings back to the model, which answers from them.
 """
+import re
 import time
+from collections import deque
+from datetime import datetime
+from pathlib import Path
 from dataclasses import dataclass, field
 
 from agent import fastpath, persona
@@ -15,9 +19,12 @@ from agent.actions import Result, normalize
 from agent.discover import similarity
 from agent.llm import LLM, extract_calls, get
 from agent.tools import SYSTEM_PROMPT, TOOL_SCHEMAS
+from agent.understand import Cancelled
 
 # Tools that open or start something, and which argument names the thing.
-OPENING_TOOLS = {"launch_game": ("game", "launch"), "open_app": ("app", "open"),
+CLOSING = re.compile(r"^\W*(?:please\s+)?(?:close|quit|exit|kill|shut|stop)\b", re.I)
+OPENING_TOOLS = {"open_folder_in": ("path", "open"),
+                 "launch_game": ("game", "launch"), "open_app": ("app", "open"),
                  "open_website": ("site", "open"), "run_mode": ("mode", "start"),
                  "open_folder": ("path", "open"), "list_folder": ("path", "list"),
                  "run_project": ("path", "run"), "open_terminal": ("path", "open a terminal in")}
@@ -52,10 +59,14 @@ class Agent:
         self.settings = settings
         self.tools = tools
         self.llm = LLM(client, settings["model"], settings.get("llm"))
+        self.history = deque(maxlen=6)     # the last 3 exchanges (user, assistant)
 
     def system_prompt(self):
         """The base prompt plus the names it may use, so the model picks exact ones."""
-        parts = [SYSTEM_PROMPT, "", *persona.prompt_lines(self.settings)]
+        now = datetime.now()
+        parts = [SYSTEM_PROMPT, "", *persona.prompt_lines(self.settings),
+                 f"Right now it is {now:%A, %d %B %Y, %I:%M %p} (the user's local time). Use this year "
+                 "for anything 'latest' or 'recent'."]
         for table, label in (("modes", "Modes"), ("apps", "Apps"), ("games", "Games"), ("sites", "Sites")):
             names = list(self.settings.get(table) or {})
             if names:
@@ -67,8 +78,20 @@ class Agent:
         self.llm.chat([{"role": "user", "content": "hi"}])
 
     def handle(self, text):
+        """One command -> Reply. The last few exchanges are kept, so a follow-up like
+        "work teams" after "What app would you like me to add?" makes sense to the model."""
+        reply = self._handle(text)
+        if text.strip() and reply.text:
+            self.history.extend([{"role": "user", "content": text.strip()},
+                                 {"role": "assistant", "content": reply.text[:500]}])
+        return reply
+
+    def _handle(self, text):
         start = time.perf_counter()
-        text = text.strip()
+        # speech recognition adds full stops ("Open Android folder."): they'd stick to names
+        text = re.sub(r"[\s.!?,;]+$", "", text.strip())
+        # "Now go back to loadkom", "Okay, then open it": the filler isn't part of the command
+        text = re.sub(r"^(?:(?:now|ok|okay|and|then|also|alright|so|um+|uh+|well|right)[\s,]+)+", "", text, flags=re.I)
         if not text:
             return Reply("", route="fast")
 
@@ -78,7 +101,8 @@ class Agent:
             result = self.tools.call(name, args)
             return Reply(result.text, [(name, args, result)], "fast", time.perf_counter() - start)
 
-        messages = [{"role": "system", "content": self.system_prompt()}, {"role": "user", "content": text}]
+        messages = [{"role": "system", "content": self.system_prompt()}, *self.history,
+                    {"role": "user", "content": text}]
         resp, _ = self.llm.chat(messages, TOOL_SCHEMAS)
         message = get(resp, "message")
         calls = extract_calls(message)
@@ -89,8 +113,13 @@ class Agent:
 
         actions = []
         for call in calls:
-            result = self.check(call, text) or self.tools.call(call["name"], call["arguments"])
+            try:
+                result = self.check(call, text) or self.tools.call(call["name"], call["arguments"])
+            except Cancelled:                 # "leave it" to the "Did you mean…?" question
+                return Reply("OK, I've stopped that.", actions, "model", time.perf_counter() - start)
             actions.append((call["name"], call["arguments"], result))
+            if result.data.get("cancelled"):  # don't start the next action either
+                return Reply(result.text, actions, "model", time.perf_counter() - start)
 
         if any(result.info for _, _, result in actions):
             # Give the findings back to the model and let it answer in its own words.
@@ -111,6 +140,14 @@ class Agent:
             return None
         key, verb = OPENING_TOOLS[call["name"]]
         name = str(call["arguments"].get(key, ""))
+        here = getattr(self.tools, "current_folder", None)
+        if here and call["name"] in {"open_terminal", "run_project", "open_folder_in", "list_folder"} and \
+                name and Path(name) == Path(here):
+            return None                  # the folder you're working in: nothing to double-check
+        if CLOSING.match(text):        # "close endless space 2" must never launch it
+            result = Result(f"You asked to close it, so I won't {verb} {name}.", ok=False)
+            self.tools._log(call["name"], call["arguments"], result)
+            return result
         if mentioned(name, text) or self.tools.confirm(f"You said \"{text}\". Did you mean: {verb} {name}?"):
             return None
         result = Result("OK, I won't. Try saying the name, like 'open brave'.", ok=False)

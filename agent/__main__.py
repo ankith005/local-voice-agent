@@ -126,7 +126,7 @@ def run_voice(settings, agent, tools, push_to_talk=False):
         sys.exit("The voice files aren't downloaded yet. Run: python -m agent.voice download")
     print("Loading voice…", end=" ", flush=True)
     speaker = Speaker(model, v["effect"])
-    stt = Transcriber(v["stt_model"], hints=known_names(settings))
+    stt = Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"])
     wake = None if push_to_talk else WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"])
     print("ready.")
     try:

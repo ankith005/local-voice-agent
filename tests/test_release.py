@@ -14,19 +14,19 @@ spec.loader.exec_module(build_release)
 def test_builds_a_ready_to_install_zip(tmp_path):
     version = build_release.version_in_code()
     archive = build_release.build(f"v{version}", out=tmp_path)
-    assert archive.name == f"Shiro-v{version}-windows.zip"
+    assert archive.name == f"Jarvis-v{version}-windows.zip"
     names = zipfile.ZipFile(archive).namelist()
-    assert all(n.startswith("Shiro/") for n in names)
-    for needed in ("Shiro/Install Shiro.cmd", "Shiro/Uninstall Shiro.cmd", "Shiro/scripts/install.ps1",
-                   "Shiro/agent/app/__main__.py", "Shiro/config.yaml", "Shiro/requirements-app.txt", "Shiro/LICENSE"):
+    assert all(n.startswith("Jarvis/") for n in names)
+    for needed in ("Jarvis/Install Jarvis.cmd", "Jarvis/Uninstall Jarvis.cmd", "Jarvis/scripts/install.ps1",
+                   "Jarvis/agent/app/__main__.py", "Jarvis/config.yaml", "Jarvis/requirements-app.txt", "Jarvis/LICENSE"):
         assert needed in names, needed
     assert not any("/tests/" in n or "/bench/" in n or n.endswith(".local.yaml") or "__pycache__" in n for n in names)
     with zipfile.ZipFile(archive) as z:
-        for n in ("Shiro/Install Shiro.cmd", "Shiro/scripts/install.ps1"):
+        for n in ("Jarvis/Install Jarvis.cmd", "Jarvis/scripts/install.ps1"):
             data = z.read(n)
             assert b"\r\n" in data and data.count(b"\n") == data.count(b"\r\n"), n   # CRLF only
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
-    assert "desktop app" in notes.lower() and "Install Shiro.cmd" in notes
+    assert "desktop app" in notes.lower() and "Install Jarvis.cmd" in notes
 
 
 def test_refuses_a_tag_that_does_not_match_the_code(tmp_path):

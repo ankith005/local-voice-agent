@@ -1,4 +1,4 @@
-"""Build the download for a GitHub release: dist/Shiro-vX.Y.Z-windows.zip + dist/notes.md.
+"""Build the download for a GitHub release: dist/Jarvis-vX.Y.Z-windows.zip + dist/notes.md.
 
     python scripts/build_release.py v0.2.0
 
@@ -12,11 +12,11 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOP = "Shiro"     # the folder people get when they extract the zip
+TOP = "Jarvis"     # the folder people get when they extract the zip
 
 INCLUDE = ["agent", "scripts", "docs", "config.yaml", "config.local.example.yaml",
            "requirements.txt", "requirements-voice.txt", "requirements-app.txt",
-           "Install Shiro.cmd", "Uninstall Shiro.cmd", "README.md", "LICENSE", "CHANGELOG.md"]
+           "Install Jarvis.cmd", "Uninstall Jarvis.cmd", "README.md", "LICENSE", "CHANGELOG.md"]
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc"}
 WINDOWS_TEXT = {".cmd", ".ps1"}      # need CRLF line endings on Windows
@@ -55,7 +55,7 @@ def build(tag, root=ROOT, out=None):
     notes = release_notes(version, (root / "CHANGELOG.md").read_text(encoding="utf-8"))
     out = Path(out or root / "dist")
     out.mkdir(parents=True, exist_ok=True)
-    archive = out / f"Shiro-v{version}-windows.zip"
+    archive = out / f"Jarvis-v{version}-windows.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for path, rel in files_to_ship(root):
             data = path.read_bytes()
@@ -63,8 +63,8 @@ def build(tag, root=ROOT, out=None):
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             z.writestr(f"{TOP}/{rel.as_posix()}", data)
     (out / "notes.md").write_text(notes + "\n\n**Install:** download `" + archive.name + "`, extract it "
-                                  "somewhere permanent (for example Documents), open the `Shiro` folder and "
-                                  "double-click `Install Shiro.cmd`.\n", encoding="utf-8")
+                                  "somewhere permanent (for example Documents), open the `Jarvis` folder and "
+                                  "double-click `Install Jarvis.cmd`.\n", encoding="utf-8")
     return archive
 
 

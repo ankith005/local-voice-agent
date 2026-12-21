@@ -36,7 +36,9 @@ class LLM:
         self.client = client
         self.model = model
         self.options = {"num_ctx": llm_cfg.get("context_tokens", 4096), "temperature": llm_cfg.get("temperature", 0)}
-        self.keep_alive = llm_cfg.get("keep_alive", "30m")
+        if llm_cfg.get("use_gpu", True) is False:   # run on the processor: frees the graphics card, but slower
+            self.options["num_gpu"] = 0
+        self.keep_alive = llm_cfg.get("keep_alive", "5m")
         self.think_off = True
 
     def chat(self, messages, tools=None):

@@ -8,16 +8,16 @@ GAP = 8              # between the icon and a bubble or the chat window
 CHAT_W, CHAT_H = 360, 500
 BUBBLE_MAX_W = 280
 
-STATE_COLOURS = {            # the ring around the face
-    "starting": "#9aa0a6",
+STATE_COLOURS = {            # the orb's colour in each state
+    "starting": "#7f9cb8",
     "waiting": "#f2a33a",
-    "listening": "#34c46a",
-    "hearing": "#ff7a45",
-    "thinking": "#4c8dff",
-    "speaking": "#8f6bff",
-    "asleep": "#7a7f87",
-    "text-only": "#5aa9c9",
-    "error": "#e0524d",
+    "listening": "#2fd3ff",     # Jarvis blue
+    "hearing": "#ff8a3d",       # go ahead, I'm recording you
+    "thinking": "#8a7dff",
+    "speaking": "#5ff0ff",
+    "asleep": "#6b7480",
+    "text-only": "#4fb3c8",
+    "error": "#ff4d4d",
 }
 STATE_WORDS = {
     "starting": "starting…",
@@ -104,3 +104,63 @@ def blink(t, every=4.0, length=0.14):
     if phase > length:
         return 1.0
     return abs(1 - 2 * phase / length)
+
+
+# ---------------------------------------------------------------- the orb, as shapes
+
+def _rgb(hex_colour):
+    h = hex_colour.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def orb_frame(state, t, hover=False, size=ICON):
+    """One frame of the orb as plain shapes, drawn by Qt in the app and by Pillow for the
+    icon and previews:
+      {"glow": (radius, rgb, alpha), "core": (radius, rgb, brightness 0..1),
+       "arcs": [(radius, width, start_deg, span_deg, rgb, alpha)], "dots": [(x, y, r, rgb, alpha)]}
+    Coordinates are relative to the centre; angles in degrees, counter-clockwise."""
+    rgb = _rgb(STATE_COLOURS.get(state, STATE_COLOURS["starting"]))
+    asleep = state == "asleep"
+    speed = {"thinking": 3.2, "hearing": 1.6, "speaking": 1.3, "asleep": 0.15, "waiting": 0.8,
+             "starting": 0.8, "error": 0.3}.get(state, 0.55)
+    if hover and not asleep:
+        speed *= 2.2
+    pulse = breathe(t, period={"speaking": 0.42, "hearing": 0.5, "thinking": 0.9}.get(state, 3.0))
+    grow = 2.0 if hover else 0.0
+    spin = t * 60 * speed
+
+    glow_alpha = (0.10 if asleep else 0.22 + 0.18 * pulse) + (0.12 if hover else 0.0)
+    core_r = 13 + (3.5 * pulse if state in {"speaking", "hearing"} else 1.2 * pulse) + (1 if hover else 0)
+    arcs = []
+    a = 0.35 if asleep else 0.95
+    # outer ring: three long segments turning slowly
+    for k in range(3):
+        arcs.append((36 + grow, 2.6, spin + k * 120, 78, rgb, a))
+    # middle ring: six short ticks turning the other way
+    for k in range(6):
+        arcs.append((29 + grow * 0.6, 3.4, -spin * 1.6 + k * 60, 22, rgb, a * 0.8))
+    # thin full circle that brightens with the pulse
+    arcs.append((40 + grow, 1.0, 0, 360, rgb, (0.15 if asleep else 0.25 + 0.35 * pulse)))
+    # inner ring around the core, and a bright rim right on it (the "energy" edge)
+    arcs.append((21 + grow * 0.3, 1.6, spin * 0.7, 300, rgb, a * 0.6))
+    arcs.append((core_r + 2.2, 1.4, 0, 360, (255, 255, 255), 0.18 if asleep else 0.35 + 0.3 * pulse))
+    if state == "thinking":                       # a bright comet chasing round
+        arcs.append((33 + grow, 3.0, -t * 360 * 1.4, 40, (255, 255, 255), 0.85))
+    dots = []
+    if not asleep:                                # small lights orbiting the outer ring
+        for k in range(3):
+            ang = math.radians(spin * 0.8 + k * 120 + 60)
+            dots.append((math.cos(ang) * (36 + grow), -math.sin(ang) * (36 + grow), 1.9, rgb, 0.9))
+    return {"glow": (44 + grow + 2 * pulse, rgb, glow_alpha),
+            "core": (core_r, rgb, 0.25 if asleep else 0.75 + 0.25 * pulse),
+            "arcs": arcs, "dots": dots}
+
+
+def frame_interval(state, hover=False, animating=False):
+    """Milliseconds between frames: smooth only while something moves fast, gentle otherwise
+    (every frame of a see-through window costs Windows some graphics work)."""
+    if animating or hover or state in {"thinking", "speaking", "hearing"}:
+        return 16        # ~60 fps
+    if state in {"asleep", "error", "text-only"}:
+        return 100       # 10 fps
+    return 40            # 25 fps: the slow breathing and turning still look smooth

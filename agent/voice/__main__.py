@@ -26,6 +26,7 @@ def voice_settings(settings):
         "wake_threshold": float(v.get("wake_threshold", 0.5)),
         "wake_vad": float(v.get("wake_vad", 0.5)),
         "stt_model": v.get("stt_model", "small.en"),
+        "stt_beam": int(v.get("stt_beam", 3)),
         "voice": v.get("voice", "en_US-hfc_male-medium"),
         "effect": v.get("voice_effect", "none"),
         "voices_folder": ROOT / v.get("voices_folder", "models/voices"),
@@ -161,7 +162,7 @@ def check_wake(settings, say_seconds=20, talk_seconds=15):
     from agent.voice.wake import WakeWord, peaks, recommend_threshold
     v = voice_settings(settings)
     wake = WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"])
-    phrase = v["wake_word"].replace("_", " ")
+    phrase = v["wake_phrase"]
     print(f"Voice-activity check: {'on' if wake.vad else 'off'}. Current threshold: {v['wake_threshold']}.\n")
     with Microphone(v["input_device"]) as mic:
         print(f"Part 1: say \"{phrase}\" 5 times, with a short pause between, as you normally would.")
@@ -178,7 +179,7 @@ def check_wake(settings, say_seconds=20, talk_seconds=15):
     best = recommend_threshold(wake_peaks, talk_max)
     if best is None and wake_peaks:
         print("\n  ✗ Your attempts and normal talk score too close to tell apart reliably.\n"
-              "    Try: sit closer to the mic, say it as two clear words (\"Hey… Jarvis\"), or we'll add\n"
+              "    Try: sit closer to the mic, say it as two clear words, or we'll add\n"
               "    a keyboard shortcut to start listening instead.")
         return False
     if best is None:
@@ -203,7 +204,7 @@ def check_stt(settings, rounds=3):
     v = voice_settings(settings)
     print(f"Loading speech recognition ({v['stt_model']})…", end=" ", flush=True)
     start = time.time()
-    stt = Transcriber(v["stt_model"], hints=known_names(settings))
+    stt = Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"])
     print(f"{time.time() - start:.1f}s")
     print("Wait for each \"Speak now\" and the beep, then say a command (without \"Hey Jarvis\"),\n"
           "e.g. \"open android folder\" or \"set a timer for 5 minutes\".\n")

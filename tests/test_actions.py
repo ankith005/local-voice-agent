@@ -61,7 +61,7 @@ def test_websites_listed_or_plain_addresses(settings, tmp_path):
 def test_web_search_asks_first(settings, tmp_path):
     tools, system, asked = make_tools(settings, tmp_path, answer=False)
     assert "won't" in tools.call("web_search", {"query": "node 22 release", "reason": "latest version"}).text
-    assert asked == ['I want to search the web for "node 22 release". OK?']
+    assert asked == ['Can I search the web for "node 22 release"?']
     assert system.done == []
 
     # approved, but the results can't be read (offline): opens the search in the browser instead
@@ -170,5 +170,5 @@ def test_unknown_folder_asks_where_to_look(settings, tmp_path):
     tools.ask = lambda question: (asked.append(question), str(tmp_path / "D"))[1]
     assert tools.call("open_folder", {"path": "android"}).ok
     assert asked[0] == "I don't know where 'android' is. Which folder or drive should I look in? (e.g. P:)"
-    assert asked[1].startswith(f"May I look inside {tmp_path / 'D'}?")
+    assert asked[1].startswith(f"It stays on this PC. May I look inside {tmp_path / 'D'},")
     assert system.done == [("open", str(tmp_path / "D" / "Work" / "android"))]

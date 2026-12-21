@@ -73,3 +73,9 @@ def test_parse_search(tmp_path):
     assert discover.parse_search("look for my app on d drive") == ("my app", "d drive")
     assert discover.parse_search(f"search {tmp_path}") == (None, str(tmp_path))
     assert discover.parse_search("ui-console") is None
+
+
+def test_spoken_drive_answers():
+    from agent.discover import clean_location
+    for said in ("Go with P.", "P drive.", "use P", "okay, P:", "let's try P"):
+        assert clean_location(said) == "P:\\", said

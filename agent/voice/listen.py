@@ -12,7 +12,7 @@ from agent.voice.audio import FRAME_SECONDS, level
 
 
 def record_utterance(frames, *, start_timeout=6.0, max_seconds=12.0, end_silence=0.9,
-                     min_speech=0.25, sensitivity=3.0, calibration_frames=3, noise_floor=None):
+                     min_speech=0.15, sensitivity=3.0, calibration_frames=3, noise_floor=None):
     """Collect frames from the start of speech to the end. Returns int16 samples, or
     None if nobody spoke within `start_timeout` seconds (or it was only a click).
 

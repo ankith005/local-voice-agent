@@ -82,4 +82,4 @@ Because the brain doesn't know about windows, it is tested without any (`tests/t
 - `permissions.local.yaml`: folders and files it may read (not in git).
 - `teach/`: your notes (not in git).
 - `app.local.yaml`: where you left the floating face (not in git).
-- `logs/`: what it did, `shiro.log` for the app, `install.log` for the installer (not in git).
+- `logs/`: what it did, `jarvis.log` for the app, `install.log` for the installer (not in git).

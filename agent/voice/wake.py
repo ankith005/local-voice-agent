@@ -1,7 +1,7 @@
 """The wake word, with openWakeWord. Runs on the CPU, frame by frame.
 
 `name` is one of openWakeWord's built-in models ("hey_jarvis") or the path of your own
-trained model file ("models/wake/hey_shiro.onnx"), e.g. from openWakeWord's Colab notebook."""
+trained model file ("models/wake/hey_jarvis.onnx"), e.g. from openWakeWord's Colab notebook."""
 import re
 
 
@@ -46,7 +46,7 @@ def is_model_file(name):
 
 
 def phrase_for(name):
-    """'hey_jarvis' or 'models/wake/hey_shiro.onnx' -> 'Hey Jarvis' / 'Hey Shiro' (what to say)."""
+    """'hey_jarvis' or 'models/wake/hey_jarvis.onnx' -> 'Hey Jarvis' / 'Hey Jarvis' (what to say)."""
     stem = re.split(r"[\\/]", str(name))[-1]               # last part, with \ or / separators
     stem = re.sub(r"\.(onnx|tflite)$", "", stem, flags=re.I)
     stem = re.sub(r"_v\d+(\.\d+)*$", "", stem)            # hey_jarvis_v0.1 -> hey_jarvis

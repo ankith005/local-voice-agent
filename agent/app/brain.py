@@ -9,20 +9,29 @@ be tested without any window at all.
 Events (name: fields)
     state:     value        starting, waiting, listening, thinking, speaking, asleep, error, text-only
     heard:     text, source what the user said ("voice") or typed ("chat")
-    reply:     text         what Shiro says (full text; the voice may say less)
+    reply:     text         what Jarvis says (full text; the voice may say less)
     action:    text         a line like "✓ open_app(name='brave')"
     question:  id, kind, text, options   kind: confirm | ask | choose; answer with answer(id, value)
     notice:    text         status for the user ("Voice is off: ...")
     quit:                   the app should close
 """
 import queue
+import re
 import threading
-from collections import deque
 import time
 import traceback
+from collections import deque
 
 from agent import persona
-from agent.voice.loop import GOODBYE, SLEEP, VoiceIO, spoken, strip_wake_words
+from agent.understand import Cancelled, choice_in, is_cancel, yes_or_no
+from agent.voice.loop import COMMAND, VoiceIO, spoken, strip_wake_words, wants_goodbye, wants_sleep
+
+CANCEL_ANSWER = "__cancel__"   # the Cancel button on a question card
+# answers to "Anything else?" that end the conversation
+FOLLOW_UP_DONE = re.compile(r"^\W*(?:(?:no+|nope|nah|okay|ok)\W+)?(?:no+|nope|nah|nothing(?: else)?|that'?s (?:it|all)|that will be all|i'?m (?:done|good)|"
+                            r"all good|done|no,? thanks?(?: you)?|thanks?(?: you)?(?: so much)?|that'?s enough|"
+                            r"yes,? that'?s (?:it|all)|we'?re done|not now)(?:\W+(?:jarvis|thanks|thank you))?\W*$",
+                            re.I)
 
 
 class Brain:
@@ -38,6 +47,8 @@ class Brain:
         self.quitting = threading.Event()
         self.wakeup = threading.Event()      # nudges the worker out of a wait
         self.state = "starting"
+        self.last_cancelled = False
+        self.near_try = self.near_frame = -100.0          # wake word near-misses (see _woke)
         self.mic_test = threading.Event()    # "Test microphone" from the menu
         self._answers = {}
         self._next_id = 0
@@ -64,10 +75,12 @@ class Brain:
         self.wakeup.set()
 
     def sleep(self):
+        self.log("(asleep: microphone off, from the menu)")
         self.asleep.set()
         self.wakeup.set()
 
     def wake(self):
+        self.log("(awake, from the menu)")
         self.asleep.clear()
         self.wakeup.set()
 
@@ -98,7 +111,17 @@ class Brain:
         while not slot["done"].wait(0.2):
             if self.quitting.is_set():
                 break
+            if not self.inbox.empty():            # typed instead of clicked: that's the answer
+                typed = self.inbox.get_nowait()
+                slot["value"] = (yes_or_no(typed) if kind == "confirm" else
+                                 choice_in(typed, options) if kind == "choose" else typed)
+                if is_cancel(typed):
+                    slot["value"] = CANCEL_ANSWER
+                self.emit("answered", id=qid)
+                break
         self._answers.pop(qid, None)
+        if slot["value"] == CANCEL_ANSWER or (kind == "ask" and is_cancel(slot["value"])):
+            raise Cancelled()
         return slot["value"]
 
     def chat_io(self):
@@ -127,6 +150,17 @@ class Brain:
             self.log(f"Voice is off: {e}")
             self.voice = None
             self.emit("notice", text=f"Voice is off ({e}). You can still type to me.")
+        if self.voice and self.voice.get("stt") is not None:     # your folder names help it spell them
+            try:
+                from agent.voice.__main__ import known_names  # noqa: PLC0415
+                from agent.voice.stt import hint_text  # noqa: PLC0415
+                names = known_names(self.settings) + self.tools.folder_names()
+                if hasattr(self.voice["stt"], "set_hints"):
+                    self.voice["stt"].set_hints(names)
+                else:
+                    self.voice["stt"].prompt = hint_text(names, limit=80)
+            except Exception as e:
+                self.log(f"   (folder hints skipped: {e})")
         name = persona.name(self.settings)
         self.emit("reply", text=f"{name} here. " + (f"Say \"{self.wake_phrase()}\" or type to me." if self.voice
                                                      else "Type to me."))
@@ -183,9 +217,7 @@ class Brain:
                     self._run_mic_test(mic)
                 elif not self.inbox.empty():
                     self.handle(self.inbox.get_nowait(), "chat")
-                elif voice["wake"].heard(frame):
-                    score = getattr(voice["wake"], "last_score", None)
-                    self.log(f"wake word heard" + (f" (score {score:.2f})" if score is not None else ""))
+                elif self._woke(voice["wake"], frame):
                     text = self._hear()
                     if not text and self.said_only_wake_words and self.inbox.empty():
                         self._speak("Yes?")          # "Hey Jarvis" twice: they're waiting for me
@@ -193,6 +225,7 @@ class Brain:
                     if text:
                         self.misses = 0
                         self.handle(text, "voice")
+                        self._follow_up()
                     elif self.inbox.empty():
                         self._missed()
                 else:
@@ -230,6 +263,30 @@ class Brain:
             verdict = "The microphone works. ✓"
         self.emit("notice", text=f"Quietest {quiet:.0f}, loudest {loud:.0f}. {verdict}")
 
+    def _woke(self, wake, frame, now=None):
+        """Did the wake word just end? Also: two near-misses within a few seconds count, since
+        people say it again, a bit louder, when the first try isn't heard (music, a quiet voice)."""
+        if not hasattr(wake, "score"):                     # a simple detector (tests)
+            return wake.heard(frame)
+        score = wake.score(frame)
+        threshold = getattr(wake, "threshold", 0.5)
+        now = time.monotonic() if now is None else now
+        if score >= threshold:
+            self.log(f"wake word heard (score {score:.2f})")
+            self.near_try = -100.0
+            return True
+        if score >= max(0.12, 0.5 * threshold):           # almost
+            new_try = now - self.near_frame > 0.8
+            self.near_frame = now
+            if new_try:
+                if now - self.near_try < 6:
+                    self.log(f"wake word heard on the second try (score {score:.2f})")
+                    self.near_try = -100.0
+                    return True
+                self.near_try = now
+                self.log(f"   almost heard the wake word (score {score:.2f}, needs {threshold:.2f})")
+        return False
+
     def _missed(self):
         """Woke up but heard nothing. Several in a row = it's waking up by itself."""
         self.misses = getattr(self, "misses", 0) + 1
@@ -261,7 +318,33 @@ class Brain:
         levels = sorted(getattr(self, "background", None) or [])
         return levels[len(levels) // 4] if len(levels) >= 5 else None
 
-    def _hear(self):
+    def _follow_up(self):
+        """After a spoken command: "Anything else?" and listen again, no wake word needed.
+        A new command is done and asked again; "no", "that's it", "thanks" or silence ends it."""
+        v = self.settings.get("voice") or {}
+        if not v.get("follow_up", True):
+            return
+        seconds = float(v.get("follow_up_seconds", 6))
+        for _ in range(20):                         # a long conversation still ends somewhere
+            if self.quitting.is_set() or self.asleep.is_set() or not self.inbox.empty() or self.last_cancelled:
+                return
+            self._speak("Anything else?", quiet=True)
+            text = self._hear(start_timeout=seconds)
+            if not text:
+                self.log("   (follow-up: nothing more)")
+                return
+            if FOLLOW_UP_DONE.match(text) or (len(text.split()) == 1 and not COMMAND.match(text)):
+                self.emit("heard", text=text, source="voice")
+                self._speak("Okay.", quiet=True)
+                return
+            if yes_or_no(text) is True and len(text.split()) <= 3:     # "yes" / "yes please"
+                self._speak("Go ahead.", quiet=True)
+                text = self._hear(start_timeout=seconds)
+                if not text:
+                    return
+            self.handle(text, "voice")
+
+    def _hear(self, start_timeout=7.0):
         from agent.voice.listen import record_utterance  # noqa: PLC0415
         self.said_only_wake_words = False
         if self.voice.get("beep"):
@@ -269,7 +352,7 @@ class Brain:
         self.mic.clear()
         self._state("hearing")                      # orange ring + "Listening…": talk now
         room = self._room_level()
-        audio = record_utterance(self._frames_until_typed(), start_timeout=7.0, noise_floor=room)
+        audio = record_utterance(self._frames_until_typed(), start_timeout=start_timeout, noise_floor=room)
         levels = getattr(self, "heard_levels", None) or [0.0]
         summary = (f"{len(levels) * 0.08:.1f}s, room {room or 0:.0f}, quietest {min(levels):.0f}, "
                    f"loudest {max(levels):.0f}")
@@ -284,11 +367,12 @@ class Brain:
         self.said_only_wake_words = bool(text) and not command
         return command
 
-    def _speak(self, text):
-        """Show it in full, say a shortened version."""
+    def _speak(self, text, quiet=False):
+        """Show it in full, say a shortened version. `quiet`: a small note in the chat, not a
+        message ("Anything else?" shouldn't fill the chat)."""
         if not text:
             return
-        self.emit("reply", text=text)
+        self.emit("notice" if quiet else "reply", text=text)
         if self.voice:
             self._state("speaking")
             self.voice["speaker"].say(spoken(text))
@@ -298,29 +382,52 @@ class Brain:
     def handle(self, text, source):
         self.emit("heard", text=text, source=source)
         self.log(f"you ({source})> {text}")
-        if GOODBYE.match(text):
+        self.last_cancelled = False
+        if wants_goodbye(text):
             self._say("Goodbye.", source)
             self.quitting.set()
             self.emit("quit")
             return
-        if SLEEP.match(text):
+        if wants_sleep(text):
+            if re.search(r"\btimers?\b", text, re.I) and hasattr(self.tools, "tool_cancel_timer"):
+                self.log("   " + self.tools.tool_cancel_timer().text)       # "stop the timer and go to sleep"
             self._say("Going to sleep, microphone off. Click me and choose Wake.", source)
+            self.log("(asleep: microphone off)")
             self.asleep.set()
             return
+        io = None
         if source == "voice":
             io = VoiceIO(lambda t: self._speak(t), self._hear_answer, show=self.log,
-                         show_list=lambda q, items: self.emit("reply", text=q + "\n" + "\n".join(items)))
+                         show_question=lambda kind, q, options: self.emit(
+                             "question", id=None, kind=kind, text=q, options=options, voice=True))
             self.tools.use(io.confirm, io.ask, io.choose, io.inform)
         else:
             self.tools.use(*self.chat_io())
         self._state("thinking")
         start = time.time()
-        reply = self.agent.handle(text)
+        try:
+            reply = self.agent.handle(text)
+        except Cancelled:                      # safety net: "leave it" never crashes anything
+            reply = type("Reply", (), {"text": "OK, I've stopped that.", "actions": [], "route": "fast"})()
+        if any(getattr(r, "data", {}).get("cancelled") for _, _, r in reply.actions) or \
+                reply.text == "OK, I've stopped that.":
+            self.last_cancelled = True             # no "Anything else?" after "leave it"
         for tool, args, result in reply.actions:
             line = f"{'✓' if result.ok else '✗'} {tool}({', '.join(f'{k}={v!r}' for k, v in args.items())})"
-            self.emit("action", text=line)
+            friendly = f"{'✓' if result.ok else '✗'} {tool.replace('_', ' ')}"
+            if args:
+                friendly += ": " + ", ".join(str(v) for v in args.values() if v not in ("", None))[:80]
+            self.emit("action", text=friendly, ok=result.ok)
             self.log(f"   {line}")
+            data = result.data if isinstance(getattr(result, "data", None), dict) else {}
+            if data.get("source"):
+                self.log(f"      answered by {data['source']}")
+            for problem in data.get("problems") or []:
+                self.log(f"      {problem}")
         self.log(f"{persona.name(self.settings).lower()}> {reply.text}   ({reply.route}, {time.time() - start:.1f}s)")
+        if io is not None and io.redirect:       # "open WhatsApp" given as an answer: do that instead
+            self.handle(io.redirect, source)
+            return
         self._say(reply.text, source)
 
     def _say(self, text, source):
@@ -330,7 +437,13 @@ class Brain:
             self.emit("reply", text=text)
 
     def _hear_answer(self):
+        """The answer to a spoken question: said, or typed in the chat (a web address is
+        easier to paste than to say). Typing stops the listening at once."""
         text = self._hear()
+        if not text and not self.inbox.empty():
+            text = self.inbox.get_nowait()
+            self.log(f"   typed answer: {text}")
+            return text                       # already shown in the chat when it was sent
         if text:
             self.emit("heard", text=text, source="voice")
         return text
@@ -398,7 +511,7 @@ def default_load_voice(settings, log):
     return {
         "mic_name": mic_name,
         "speaker": Speaker(model, v["effect"]),
-        "stt": Transcriber(v["stt_model"], hints=known_names(settings)),
+        "stt": Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"]),
         "wake": WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"]),
         "microphone": lambda: Microphone(v["input_device"]),
         "beep": beep,

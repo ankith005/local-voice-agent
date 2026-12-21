@@ -15,24 +15,57 @@ NUMBER_WORDS = {
 }
 
 
+class Cancelled(Exception):
+    """The user said "leave it" / "cancel" to a question: stop the whole task, not just this step."""
+
+
+# "leave it", "cancel", "never mind", "forget it", "no, stop", "skip this"
+CANCEL = re.compile(r"^\W*(?:no\W+)?(?:just\s+)?(?:stop|cancel|never ?mind|forget(?: about)? it|leave it|skip (?:it|this)|"
+                    r"abort|not now|no thanks|don'?t bother|drop it|exit|quit this)(?:\s+(?:it|that|this|please|now))*\W*$",
+                    re.I)
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+            "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "last": -1}
+
+
+def is_cancel(text):
+    return bool(CANCEL.match(str(text or "")))
+
+
 def _words(text):
     return re.findall(r"[a-z0-9']+", str(text).lower())
 
 
 def yes_or_no(text):
-    """True for yes, False for no, None if unclear. 'No, don't' wins over a stray 'please'."""
-    words = set(_words(text))
-    if words & NO:
-        return False
-    if words & YES:
-        return True
-    return None
+    """True for yes, False for no, None if unclear. The first one said counts: "Yes, but it's
+    2026, not 24" is a yes; "No, don't" and "not now" are no. A 'please' only counts alone."""
+    words = _words(text)
+    for word in words:
+        if word in NO:
+            return False
+        if word in YES and word not in {"please", "do", "go", "right"}:
+            return True
+    return True if set(words) & {"please", "do", "go", "right"} and not set(words) & NO else None
+
+
+def _index(n, count):
+    if n == -1:
+        return count - 1 if count else None
+    return n - 1 if 1 <= n <= count else None
 
 
 def number_in(text, count):
-    """'3', 'number three', 'the third one', 'last' -> index (0-based), or None."""
+    """'3', 'number three', 'the third one', 'the 7th one', 'last' -> index (0-based), or None.
+    Ordinals ('7th', 'seventh') win over the 'one' in 'the 7th one'."""
     words = _words(text)
-    for i, word in enumerate(words):
+    for word in words:                                       # 1. ordinals: "7th", "seventh"
+        m = re.fullmatch(r"(\d+)(?:st|nd|rd|th)", word)
+        if m or word in ORDINALS:
+            index = _index(int(m.group(1)) if m else ORDINALS[word], count)
+            if index is not None:
+                return index
+    for i, word in enumerate(words):                         # 2. plain numbers
+        if word == "one" and len(words) > 2 and not (i and words[i - 1] in {"number", "option", "just"}):
+            continue                                         # "the one on the P drive" isn't number 1
         if word.isdigit():
             n = int(word)
         elif word in NUMBER_WORDS:
@@ -42,22 +75,28 @@ def number_in(text, count):
             n = NUMBER_WORDS[word]
         else:
             continue
-        if n == -1:
-            return count - 1 if count else None
-        if 1 <= n <= count:
-            return n - 1
+        index = _index(n, count)
+        if index is not None:
+            return index
     return None
 
 
 def pick_by_words(answer, options):
     """'run terminal here' -> '🖥 Open a terminal here'; 'src' -> 'src\\'. None if unclear."""
-    def words(text):
-        return {w for w in re.findall(r"[a-z0-9.]+", str(text).lower()) if len(w) >= 2} - {
-            "the", "a", "in", "it", "this", "one", "number", "option"}
+    def words(text):   # "console." -> "console" (speech adds full stops), "backend.zip" stays
+        return {w for w in re.findall(r"[a-z0-9]+(?:\.[a-z0-9]+)*", str(text).lower()) if len(w) >= 2} - {
+            "the", "a", "in", "it", "this", "one", "number", "option", "open", "go", "select", "choose", "pick",
+            "folder", "please", "on", "here", "there", "do", "and", "then", "now", "can", "you", "me", "to",
+            "for", "with", "is", "be", "just", "my"}
     wanted = words(answer)
-    scores = [len(wanted & words(option)) for option in options]
+
+    def score(option):          # matched words first; ties go to the option your words cover most of
+        have = words(option)
+        hits = len(wanted & have)
+        return hits + (0.5 * hits / len(have) if have else 0)
+    scores = [score(option) for option in options]
     best = max(scores, default=0)
-    return scores.index(best) if best and scores.count(best) == 1 else None
+    return scores.index(best) if best >= 1 and scores.count(best) == 1 else None
 
 
 def choice_in(text, options):
