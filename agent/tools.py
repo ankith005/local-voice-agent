@@ -139,6 +139,19 @@ TOOL_SCHEMAS = [
         ["place"],
     ),
     _tool(
+        "introduce",
+        "Say who you are (your name and where it comes from). Use for 'who are you', "
+        "'what's your name', 'introduce yourself'.",
+        {},
+        [],
+    ),
+    _tool(
+        "rename",
+        "Change your own name when the user asks, e.g. 'call yourself Max'.",
+        {"name": _str("The new name")},
+        ["name"],
+    ),
+    _tool(
         "set_timer",
         "Start a countdown timer or reminder.",
         {"minutes": {"type": "number", "description": "Length in minutes"}, "label": _str("What it's for")},

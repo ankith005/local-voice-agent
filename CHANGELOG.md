@@ -3,6 +3,13 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## Unreleased – Voice (phase 2)
+- `python -m agent.voice`: download the voice files and check mic, speech, wake word and
+  speech recognition; `try-voices` to pick a voice; `check wake` recommends a threshold.
+- `python -m agent --voice` (or `--ptt`): wake word → command → spoken answer. Questions,
+  permission requests and lists are spoken and answered by voice.
+- The assistant has a name, Shiro, and can be renamed.
+
 ## v0.1.0 – Text agent (2026-12-21)
 
 The first working version: type a command, and it happens on your PC. Everything

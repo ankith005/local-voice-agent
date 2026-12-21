@@ -10,7 +10,7 @@
 import time
 from dataclasses import dataclass, field
 
-from agent import fastpath
+from agent import fastpath, persona
 from agent.actions import Result, normalize
 from agent.discover import similarity
 from agent.llm import LLM, extract_calls, get
@@ -55,7 +55,7 @@ class Agent:
 
     def system_prompt(self):
         """The base prompt plus the names it may use, so the model picks exact ones."""
-        parts = [SYSTEM_PROMPT, ""]
+        parts = [SYSTEM_PROMPT, "", *persona.prompt_lines(self.settings)]
         for table, label in (("modes", "Modes"), ("apps", "Apps"), ("games", "Games"), ("sites", "Sites")):
             names = list(self.settings.get(table) or {})
             if names:

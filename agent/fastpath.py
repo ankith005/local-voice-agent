@@ -40,6 +40,21 @@ def match(text, settings):
     if not said:
         return None
 
+    # "what's your name", "who are you", "introduce yourself"
+    if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:what(?:'s| is) your name|who are you|introduce yourself|"
+                    r"tell me about yourself|what should i call you|why are you called \w+)\??", said):
+        return "introduce", {}
+
+    # "call yourself Max", "your name is Max now", "change your name to Max", "go back to Shiro"
+    m = re.match(r"^\s*(?:please\s+)?(?:call\s+yourself|rename\s+yourself(?:\s+to)?|change\s+your\s+name\s+to|"
+                 r"your\s+(?:new\s+)?name\s+is(?:\s+now)?|i(?:'ll|\s+will)\s+call\s+you)\s+(.+?)"
+                 r"(?:\s+now|\s+from\s+now\s+on)?[.!]?\s*$", text, re.I)
+    if m and len(m.group(1).split()) <= 3:
+        return "rename", {"name": m.group(1).strip()}
+    if re.match(r"^\s*(?:go\s+back\s+to|reset\s+(?:your\s+)?name\s+to)\s+(?:being\s+)?shiro\b"
+                r"|^\s*reset\s+your\s+name\s*$", text, re.I):
+        return "rename", {"name": "Shiro"}
+
     # "add game minecraft [at D:\Games\Minecraft]"
     m = ADD.match(text)
     if m:

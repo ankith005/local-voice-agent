@@ -1,6 +1,9 @@
-# Local Voice Agent
+# Local Voice Agent: meet Shiro
 
-An offline voice assistant that runs entirely on your own PC. Say the wake word, say
+An offline voice assistant called **Shiro** (rename yours anytime: "call yourself Max").
+Ask it "who are you?" for the story behind the name.
+
+It runs entirely on your own PC. Say the wake word, say
 what you want, and it acts: sets up your work environment, launches a game, opens
 apps and sites, and answers questions from your own notes. It works without the
 internet. When it thinks it needs the web, it tells you exactly what it wants to
@@ -99,6 +102,28 @@ folder and it finds the program inside), then remembers it in `added.local.yaml`
 
 Every action is logged in `logs/actions.jsonl`. Using Daily Launcher? A mode can also
 run its modes, see [docs/daily-launcher.md](docs/daily-launcher.md).
+
+## Voice (phase 2, in progress)
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-voice.txt
+.venv\Scripts\python -m agent.voice download    # voice files, once (~600 MB)
+.venv\Scripts\python -m agent.voice check       # mic, speak, wake word, speech recognition
+```
+Each part can be checked alone: `check mic`, `check speak`, `check wake`, `check stt`.
+`check wake` also measures your voice and recommends a `wake_threshold`.
+
+Then talk to it:
+```powershell
+.venv\Scripts\python -m agent --voice          # say "Hey Jarvis", wait for the beep, then a command
+.venv\Scripts\python -m agent --voice --ptt    # press Enter instead of the wake word
+```
+It answers out loud and shows everything on screen. Its questions are spoken too: answer
+"yes" / "no", or pick from a list by number or name ("the backend one"). Say "never mind"
+to cancel a question, and "goodbye" to stop.
+
+Settings are under `voice:` in `config.yaml`; put your own in `config.local.yaml`, inside
+one `voice:` section (wake word sensitivity, voice, effect, speech model, microphone).
 
 ## Repo layout
 
