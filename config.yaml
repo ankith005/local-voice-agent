@@ -1,0 +1,26 @@
+# Local Voice Agent settings.
+
+# The model the agent uses. Set this from the benchmark result (bench/run_bench.py).
+model: qwen3.5:4b
+
+# Models the benchmark compares, lightest first. Any Ollama tag works;
+# add one and run scripts/pull_models.py to download it.
+candidates:
+  - qwen3.5:2b      # ~2 GB, lightest serious option
+  - llama3.2:3b     # ~2 GB, well-known small tool-caller
+  - qwen3.5:4b      # ~3.4 GB, strongest small model for tool use
+
+# How the model runs. A smaller context uses less VRAM; 4096 is plenty for commands.
+llm:
+  context_tokens: 4096
+  temperature: 0
+  keep_alive: 30m   # how long the model stays loaded after the last request
+
+# A model "passes" the benchmark at or above this tool accuracy.
+bench:
+  pass_accuracy: 0.85
+
+# Used from phase 2 on.
+voice:
+  wake_word: hey_jarvis
+  language: en
