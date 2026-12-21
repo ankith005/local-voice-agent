@@ -9,7 +9,7 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [x] Record the choice in `docs/decisions/001-model.md` → qwen3.5:4b
 - [x] CI: tests run on every pull request
 
-## Phase 1 – Text agent ← current
+## Phase 1 – Text agent ✅ (v0.1.0)
 - [x] Agent loop: text in → tool call or answer out
 - [x] Fast path: exact known commands skip the LLM
 - [x] Tools wired to real actions (modes, games, apps, sites, timers, notes search)
@@ -27,9 +27,9 @@ Each phase ends with something that works on its own. Tick items as they land.
       git (GitHub page, git status), extra sites; saved and re-run
 - [x] Permissions: only reads inside folders/files the user allowed
 - [x] Daily Launcher `--mode` option, optional (docs/daily-launcher.md)
-- [ ] Tested on the laptop with real apps and games → release v0.1.0
+- [x] Tested on the laptop with real apps and games → release v0.1.0
 
-## Phase 2 – Voice
+## Phase 2 – Voice ← next
 - [ ] Wake word (openWakeWord), English
 - [ ] Speech-to-text (faster-whisper on CPU)
 - [ ] Speech output (Piper on CPU)

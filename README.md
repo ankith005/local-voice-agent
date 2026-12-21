@@ -7,7 +7,8 @@ internet. When it thinks it needs the web, it tells you exactly what it wants to
 search and waits for your "yes".
 
 > **Status:** early development, built in the open, one phase at a time.
-> See the [roadmap](docs/ROADMAP.md). Current phase: **1 – text agent.**
+> See the [roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md). Latest release: **v0.1.0**
+> (typed commands). Next: **phase 2 – voice.**
 > New to agents? Start with [How it works](docs/HOW-IT-WORKS.md).
 
 ## Goals
