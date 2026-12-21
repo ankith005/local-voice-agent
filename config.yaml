@@ -20,6 +20,23 @@ llm:
 bench:
   pass_accuracy: 0.85
 
+# What the agent may act on (the allowlist). Put your own entries in
+# config.local.yaml (copy config.local.example.yaml); both are combined.
+modes: {}   # mode name -> command that starts it
+apps: {}    # app name  -> command, program path or URI
+games: {}   # game name -> steam:// link, program path or command
+sites:      # site name -> URL
+  github: https://github.com
+  claude: https://claude.ai
+  youtube: https://www.youtube.com
+  google: https://www.google.com
+
+agent:
+  log_file: logs/actions.jsonl     # every action, one JSON line each
+  notes_folder: teach              # your notes (.md/.txt); never committed
+  search_url: https://duckduckgo.com/?q={query}   # opened in the browser if results can't be read
+  temperature_unit: celsius        # or fahrenheit
+
 # Used from phase 2 on.
 voice:
   wake_word: hey_jarvis

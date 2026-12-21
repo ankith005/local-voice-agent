@@ -2,17 +2,28 @@
 
 Each phase ends with something that works on its own. Tick items as they land.
 
-## Phase 0 – Pick the model ← current
+## Phase 0 – Pick the model ✅ (v0.0.1)
 - [x] Repo, config, tool list
 - [x] Benchmark of candidate models on real commands (accuracy, latency, VRAM)
-- [ ] Run the benchmark on the laptop
-- [ ] Record the choice in `docs/decisions/001-model.md`
+- [x] Run the benchmark on the laptop
+- [x] Record the choice in `docs/decisions/001-model.md` → qwen3.5:4b
+- [x] CI: tests run on every pull request
 
-## Phase 1 – Text agent
-- [ ] Agent loop: text in → tool call or answer out
-- [ ] Fast path: exact known commands skip the LLM
-- [ ] Tools wired to real actions (Daily Launcher modes, games, apps, sites)
-- [ ] Action log (`logs/`) of everything it did
+## Phase 1 – Text agent ← current
+- [x] Agent loop: text in → tool call or answer out
+- [x] Fast path: exact known commands skip the LLM
+- [x] Tools wired to real actions (modes, games, apps, sites, timers, notes search)
+- [x] Allowlist: only acts on what's in config.local.yaml
+- [x] Unknown app/game/site: find it in Start menu/Desktop shortcuts or ask where it is
+      (path, folder, spoken folder, link), save to added.local.yaml; "add game …" command
+- [x] Web search asks first, then reads the results and answers
+- [x] Weather (Open-Meteo, free, no account), also asks first
+- [x] After adding an app/game/site, offers to launch it
+- [x] Guardrail: asks "Did you mean…?" when the model picks something the user didn't say
+- [x] Unknown "open X" / "launch X" go straight to find-or-ask; readable launch errors
+- [x] Action log (`logs/actions.jsonl`) and `--dry-run`
+- [ ] Daily Launcher `--mode` option (docs/daily-launcher.md)
+- [ ] Tested on the laptop with real apps and games → release v0.1.0
 
 ## Phase 2 – Voice
 - [ ] Wake word (openWakeWord), English

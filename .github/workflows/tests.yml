@@ -1,5 +1,5 @@
 # Runs the test suite on GitHub's servers for every pull request
-# and every push to main or dev.
+# and every push to main or dev, on both Linux and Windows.
 name: tests
 
 on:
@@ -9,11 +9,17 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest          # a fresh Linux machine, provided free by GitHub
+    strategy:
+      fail-fast: false              # finish both systems even if one fails
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4   # download our code onto it
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python -m pytest -q    # our 7 tests; a failure blocks the merge
+      # -X warn_default_encoding + -W error: fail if any file is read without an
+      # explicit encoding (Windows and Linux use different defaults).
+      - run: python -X warn_default_encoding -m pytest -q -W error::EncodingWarning

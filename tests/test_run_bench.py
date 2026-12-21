@@ -14,7 +14,7 @@ class FakeOllama:
     """'good' answers every command correctly; 'bad' never calls tools; 'nothink' rejects think=False."""
 
     def __init__(self):
-        self.cases = {c["say"]: c for c in yaml.safe_load((ROOT / "bench" / "commands.yaml").read_text())}
+        self.cases = {c["say"]: c for c in yaml.safe_load((ROOT / "bench" / "commands.yaml").read_text(encoding="utf-8"))}
         self.loaded = {}
 
     def list(self):
@@ -58,7 +58,7 @@ def test_full_run_picks_lightest_passing_model(tmp_path):
     assert by["missing:1b"]["skipped"]
     assert lightest["model"] in ("good:1b", "nothink:1b")
 
-    report = next(tmp_path.glob("*.md")).read_text()
+    report = next(tmp_path.glob("*.md")).read_text(encoding="utf-8")
     assert "Lightest model that passes" in report
     assert "not downloaded" in report
     assert "bad:1b – failures" in report
