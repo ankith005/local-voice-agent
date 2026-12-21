@@ -1,0 +1,19 @@
+# Runs the test suite on GitHub's servers for every pull request
+# and every push to main or dev.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest          # a fresh Linux machine, provided free by GitHub
+    steps:
+      - uses: actions/checkout@v4   # download our code onto it
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q    # our 7 tests; a failure blocks the merge
