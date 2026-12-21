@@ -23,8 +23,18 @@ Known commands ("start work", "open spotify") go through a fast path that matche
 them directly, without the LLM. The model only handles what the fast path can't,
 so it needs to be good at choosing tools, not at everything.
 
-## Results
-_Paste the table from `bench/results/<date>.md` here._
+## Results (2026-12-21, RTX 4050 Laptop 6 GB)
+| Model | Accuracy | Median reply | Load | Memory | On GPU |
+|---|---|---|---|---|---|
+| qwen3.5:2b | 18/22 (82%) | 0.47s | 48.1s (cold start) | 2.2 GB | 100% |
+| llama3.2:3b | 16/22 (73%) | 0.25s | 14.2s | 2.4 GB | 100% |
+| qwen3.5:4b | 22/22 (100%) | 0.76s | 5.3s | 2.9 GB | 100% |
+
+Full report: `bench/results/2026-12-21_1302.md`.
 
 ## Decision
-_Model chosen, and why._
+**qwen3.5:4b.** The only model that passed, with no mistakes. llama3.2:3b called tools
+during small talk ("hi", "thanks"), which would mean unwanted actions on the computer.
+qwen3.5:2b refused to use web search and also acted on "thanks". The 4b model is only
+0.7 GB heavier, uses under half the GPU, and replies in under a second.
+Fallback: qwen3.5:2b if the GPU is needed for something else.
