@@ -9,10 +9,18 @@ Their words come from speech recognition, so expect missing punctuation and smal
 
 - When they ask for an action, call the matching tool. Do not ask for confirmation.
 - Questions about their own projects, notes or setup: call search_notes.
-- Current or public information you can't know (news, weather, latest versions,
-  scores): call web_search. The user will be asked to approve it.
+- Weather: call get_weather. Other current or public information you can't know
+  (news, latest versions, scores, prices): call web_search. The user is asked to
+  approve both, and you then answer from what they return.
 - Small talk, simple maths or general knowledge you already know: answer directly in
   one or two short sentences, without tools.
+- If they ask to open an app, game or site you don't see in the lists, still call the
+  matching open tool: the agent will look for it and ask the user where it is.
+- Folders on their computer ("open the android folder", "find my backend folder",
+  "what's in P:"): use open_folder or list_folder with the folder's name; the agent
+  finds it. "search X" means the web unless they say folder, file or drive.
+- "Run this", "run the project", "start it": run_project (not run_mode). "Open a
+  terminal here": open_terminal. run_mode is only for named setups like "start work".
 - If they ask for two things, call both tools."""
 
 
@@ -34,11 +42,18 @@ def _str(description):
 TOOL_SCHEMAS = [
     _tool(
         "run_mode",
-        "Set up the computer for a whole activity, using the user's launcher modes: "
-        "'Work' (projects, terminals, VS Code, Claude), 'Games' (asks which game), "
-        "'Normal use' (browser, downloads).",
-        {"mode": {"type": "string", "enum": ["Work", "Games", "Normal use"], "description": "Which mode"}},
+        "Start a whole activity setup the user has, e.g. 'Work' (their projects, "
+        "terminals, editor, sites). Call it even if the mode isn't listed yet: the agent "
+        "will offer to set it up.",
+        {"mode": _str("Mode name, e.g. 'Work'")},
         ["mode"],
+    ),
+    _tool(
+        "setup_mode",
+        "Create or redo an activity setup (like 'Work') by asking the user which projects "
+        "and apps it should open. Use when they ask to set up, configure or change a mode.",
+        {"name": _str("Mode name, e.g. 'Work'")},
+        ["name"],
     ),
     _tool(
         "launch_game",
@@ -59,6 +74,38 @@ TOOL_SCHEMAS = [
         ["site"],
     ),
     _tool(
+        "open_folder",
+        "Find a folder and let the user open it in File Explorer or look through it step "
+        "by step. Accepts a path, a drive ('P:'), downloads/documents/desktop/pictures/"
+        "videos/music, a folder name ('android'), or 'parent/child' ('android/loadkom').",
+        {"path": _str("Path, drive, or folder name"),
+         "inside": _str("Only when the user says 'in that/it/here' or names a parent: "
+                        "'that', or the parent folder's name")},
+        ["path"],
+    ),
+    _tool(
+        "list_folder",
+        "Tell the user what's inside a folder (folder and file names). Use for 'list', "
+        "'what's in', 'show the folders in'. Accepts a path, a drive or a folder name.",
+        {"path": _str("Path, drive, or folder name"),
+         "inside": _str("Only when the user says 'in that/it/here': 'that'")},
+        ["path"],
+    ),
+    _tool(
+        "run_project",
+        "Start a code project with its usual command (e.g. npm run dev) in a terminal. "
+        "Use for 'run this', 'run this project', 'start the backend'. Use 'this' for the "
+        "folder the user is in now.",
+        {"path": _str("'this', or the project's folder name or path")},
+        [],
+    ),
+    _tool(
+        "open_terminal",
+        "Open a terminal window in a folder. Use for 'open a terminal here'.",
+        {"path": _str("'this', or a folder name or path"), "command": _str("Optional command to run")},
+        [],
+    ),
+    _tool(
         "search_notes",
         "Search the user's own local notes and documents (their projects, ports, "
         "credentials locations, how-tos). Works offline.",
@@ -71,6 +118,25 @@ TOOL_SCHEMAS = [
         "the user's notes. The user must approve each search.",
         {"query": _str("The search query"), "reason": _str("Why the internet is needed")},
         ["query"],
+    ),
+    _tool(
+        "add_item",
+        "Remember a new app, game or website so it can be opened later. Use when the "
+        "user asks to add one. If they don't say where it is, leave location empty: "
+        "the agent will look for it and ask.",
+        {
+            "kind": {"type": "string", "enum": ["app", "game", "site"], "description": "What it is"},
+            "name": _str("What the user calls it, e.g. 'minecraft'"),
+            "location": _str("Path, folder or link, only if the user said one"),
+        },
+        ["kind", "name"],
+    ),
+    _tool(
+        "get_weather",
+        "Current weather and today's forecast for a place, from the internet. The user "
+        "must approve it.",
+        {"place": _str("City or place, e.g. 'Hyderabad'")},
+        ["place"],
     ),
     _tool(
         "set_timer",

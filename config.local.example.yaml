@@ -1,0 +1,35 @@
+# Your personal settings. Copy this file to config.local.yaml and edit it.
+# config.local.yaml is in .gitignore: it stays on your computer and is never pushed.
+#
+# You don't have to list everything here. Say "open <name>" for something unknown,
+# or "add game <name>", and the agent finds it (Start menu, Desktop) or asks where
+# it is, then saves it in added.local.yaml for next time.
+#
+# Tip: write Windows paths inside 'single quotes'. In "double quotes" YAML treats
+# backslashes as special characters and \P, \U etc. cause errors.
+
+# Modes: you don't need to write these. Say "start work" (or "set up study") and the
+# agent sets one up with you: which project folders, how each starts, VS Code, git,
+# extra sites. It's saved in added.local.yaml.
+# You can also point a mode at any command or link, e.g. Daily Launcher
+# (see docs/daily-launcher.md) or a Steam library:
+modes: {}
+#  Work: 'node "P:\Personal project\daily-launcher\launcher.js" --mode Work'
+#  Games: steam://open/games
+
+# Apps: a command (like `code`), a program path, or a URI (like spotify:).
+apps:
+  vs code: code
+  spotify: 'spotify:'
+  notepad: notepad
+  file explorer: explorer
+
+# Games: Steam links are steam://rungameid/<number from the store URL>.
+# A program with options: put the path in "double quotes" inside the single quotes.
+games:
+  counter strike 2: steam://rungameid/730
+  valorant: '"C:\Riot Games\Riot Client\RiotClientServices.exe" --launch-product=valorant --launch-patchline=live'
+
+# Extra sites (added to the ones in config.yaml).
+sites:
+  local app: http://localhost:3000

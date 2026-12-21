@@ -36,13 +36,15 @@
 - say: whats the latest version of node js
   expect: {tool: web_search, args: {query: node}}
 - say: whats the weather in bengaluru today
-  expect: {tool: web_search, args: {query: weather}}
+  expect: {tool: get_weather, args: {place: bengaluru}}
 - say: who won the cricket match yesterday
   expect: {tool: web_search, args: {query: cricket}}
 - say: set a timer for 10 minutes
   expect: {tool: set_timer, args: {minutes: 10}}
 - say: remind me in 25 minutes to stretch
   expect: {tool: set_timer, args: {minutes: 25}}
+- say: can you add minecraft to my games
+  expect: {tool: add_item, args: {kind: game, name: minecraft}}
 - say: start work and open claude dot ai
   expect:
     - {tool: run_mode, args: {mode: work}}

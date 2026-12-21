@@ -7,7 +7,9 @@ internet. When it thinks it needs the web, it tells you exactly what it wants to
 search and waits for your "yes".
 
 > **Status:** early development, built in the open, one phase at a time.
-> See the [roadmap](docs/ROADMAP.md). Current phase: **0 – pick the model.**
+> See the [roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md). Latest release: **v0.1.0**
+> (typed commands). Next: **phase 2 – voice.**
+> New to agents? Start with [How it works](docs/HOW-IT-WORKS.md).
 
 ## Goals
 
@@ -53,11 +55,58 @@ The benchmark prints a table (accuracy, speed, memory, GPU fit) and saves a repo
 `config.yaml`. Add the phrases you actually say to `bench/commands.yaml` first: the
 best model is the one that understands *your* wording.
 
+## Using the agent (phase 1: typed commands)
+
+1. Copy `config.local.example.yaml` to `config.local.yaml` and list your own modes,
+   apps, games and sites. The agent only acts on what's listed there.
+2. Try it safely first, then for real:
+
+```powershell
+.venv\Scripts\python -m agent --dry-run    # shows what it would do
+.venv\Scripts\python -m agent              # does it
+```
+
+```
+you> start work
+   ✓ run_mode(mode='Work')
+agent> Starting Work mode.
+   (fast, 0.00s)
+you> whats the weather in bengaluru
+   I want to search the web for "weather bengaluru". OK? [y/N]
+```
+
+**Your work setup:** say `start work` the first time and the agent sets it up with
+you: which project folders (by path, by name, "search P:", or say "browse" to pick
+from numbered lists of folders), how each one starts (it reads
+`package.json` and similar and suggests `npm run dev`), whether to open VS Code, the
+project's GitHub page or `git status`, and any extra sites. Next time, `start work`
+opens everything. Any name works: `set up study`, `start streaming`.
+
+**Permissions:** the agent only reads inside folders you allow. Before it searches a
+folder, reads a project's files or looks at your shortcuts, it asks, e.g. *"May I
+look inside P:\Projects\app? (to see how it starts) Nothing leaves this PC."* Say no
+and it asks which files it may read instead. Your answers are kept in
+`permissions.local.yaml`, which you can read and edit anytime.
+
+**Folders:** "open android folder" finds it in your allowed folders and asks: open in
+File Explorer, look inside it here, or open in VS Code. Looking inside gives numbered
+lists you can follow down to the file you want; "open webApp in that" carries on from
+where you are. If it can't find something, it offers to look around or search elsewhere.
+
+Something not listed yet? Just say it ("open obs", "add game minecraft"). The agent
+looks in your Start menu and Desktop shortcuts, or asks where it is (you can give a
+folder and it finds the program inside), then remembers it in `added.local.yaml`.
+
+Every action is logged in `logs/actions.jsonl`. Using Daily Launcher? A mode can also
+run its modes, see [docs/daily-launcher.md](docs/daily-launcher.md).
+
 ## Repo layout
 
 ```
-config.yaml          which model, which candidates, wake word, limits
-agent/tools.py       the tools the model can call (the same list the agent will use)
+config.yaml          shared settings: model, default sites, limits
+config.local.example.yaml   template for your own apps, games, modes (copy to config.local.yaml)
+agent/               the agent: loop (core.py), fast path, tools and actions, CLI (__main__.py)
+agent/tools.py       the tools the model can call (the same list the benchmark tests)
 bench/               model benchmark: commands.yaml, scoring, runner, results/
 scripts/             Windows setup and model download
 docs/                roadmap and design decisions
@@ -66,8 +115,10 @@ tests/               unit tests (python -m pytest)
 
 ## Privacy
 
-Your notes (`teach/`), logs and local settings are listed in `.gitignore`, so they
-are never committed or pushed. Keep personal data there, not in tracked files.
+Everything runs on your PC. Your notes (`teach/`), logs, settings, saved setups and
+permissions (`*.local.yaml`) are listed in `.gitignore`, so they are never committed
+or pushed. The agent only goes online for a web search or weather, after you approve
+the exact query.
 
 ## License
 
