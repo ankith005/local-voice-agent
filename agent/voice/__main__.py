@@ -15,12 +15,14 @@ import urllib.request
 from pathlib import Path
 
 from agent.settings import ROOT, load_settings
+from agent.voice.wake import phrase_for
 
 
 def voice_settings(settings):
     v = settings.get("voice") or {}
     return {
         "wake_word": v.get("wake_word", "hey_jarvis"),
+        "wake_phrase": v.get("wake_phrase") or phrase_for(v.get("wake_word", "hey_jarvis")),
         "wake_threshold": float(v.get("wake_threshold", 0.5)),
         "wake_vad": float(v.get("wake_vad", 0.5)),
         "stt_model": v.get("stt_model", "small.en"),

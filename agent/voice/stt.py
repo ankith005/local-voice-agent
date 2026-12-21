@@ -40,4 +40,5 @@ class Transcriber:
         audio = np.asarray(samples, dtype=np.float32) / 32768.0
         segments, _ = self.model.transcribe(audio, language="en", beam_size=1, initial_prompt=self.prompt,
                                             condition_on_previous_text=False, vad_filter=False)
-        return clean_transcript(" ".join(segment.text.strip() for segment in segments).strip())
+        self.last_raw = " ".join(segment.text.strip() for segment in segments).strip()
+        return clean_transcript(self.last_raw)

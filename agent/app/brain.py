@@ -17,6 +17,7 @@ Events (name: fields)
 """
 import queue
 import threading
+from collections import deque
 import time
 import traceback
 
@@ -37,6 +38,7 @@ class Brain:
         self.quitting = threading.Event()
         self.wakeup = threading.Event()      # nudges the worker out of a wait
         self.state = "starting"
+        self.mic_test = threading.Event()    # "Test microphone" from the menu
         self._answers = {}
         self._next_id = 0
         self.thread = None
@@ -57,6 +59,10 @@ class Brain:
             slot["value"] = value
             slot["done"].set()
 
+    def test_microphone(self):
+        self.mic_test.set()
+        self.wakeup.set()
+
     def sleep(self):
         self.asleep.set()
         self.wakeup.set()
@@ -72,6 +78,11 @@ class Brain:
             slot["done"].set()
 
     # ------------------------------------------------------------ helpers
+    def wake_phrase(self):
+        from agent.voice.wake import phrase_for  # noqa: PLC0415
+        v = self.settings.get("voice") or {}
+        return v.get("wake_phrase") or phrase_for(v.get("wake_word", "hey_jarvis"))
+
     def _state(self, value):
         if value != self.state:
             self.state = value
@@ -117,7 +128,7 @@ class Brain:
             self.voice = None
             self.emit("notice", text=f"Voice is off ({e}). You can still type to me.")
         name = persona.name(self.settings)
-        self.emit("reply", text=f"{name} here. " + ("Say \"Hey Jarvis\" or type to me." if self.voice
+        self.emit("reply", text=f"{name} here. " + (f"Say \"{self.wake_phrase()}\" or type to me." if self.voice
                                                      else "Type to me."))
         while not self.quitting.is_set():
             if self.voice and not self.asleep.is_set():
@@ -162,15 +173,23 @@ class Brain:
             self._state("listening")
             voice["wake"].reset()
             mic.clear()
+            from agent.voice.audio import level  # noqa: PLC0415
+            self.background = deque(maxlen=30)      # the last ~2.4 s while waiting: the room's level
             for frame in mic.frames():
                 if self.quitting.is_set() or self.asleep.is_set():
                     return
-                if not self.inbox.empty():
+                self.background.append(level(frame))
+                if self.mic_test.is_set():
+                    self._run_mic_test(mic)
+                elif not self.inbox.empty():
                     self.handle(self.inbox.get_nowait(), "chat")
                 elif voice["wake"].heard(frame):
                     score = getattr(voice["wake"], "last_score", None)
                     self.log(f"wake word heard" + (f" (score {score:.2f})" if score is not None else ""))
                     text = self._hear()
+                    if not text and self.said_only_wake_words and self.inbox.empty():
+                        self._speak("Yes?")          # "Hey Jarvis" twice: they're waiting for me
+                        text = self._hear()
                     if text:
                         self.misses = 0
                         self.handle(text, "voice")
@@ -184,29 +203,86 @@ class Brain:
                 voice["wake"].reset()
                 mic.clear()
 
+    def _run_mic_test(self, mic, seconds=5.0):
+        """Five seconds of loudness readings, shown in the chat."""
+        from agent.voice.audio import FRAME_SECONDS, level  # noqa: PLC0415
+        self.mic_test.clear()
+        name = self.voice.get("mic_name", "the default microphone")
+        self.emit("notice", text=f"Testing {name}. Talk normally for {seconds:.0f} seconds…")
+        mic.clear()
+        levels = []
+        for frame in mic.frames():
+            levels.append(level(frame))
+            if len(levels) % 12 == 0:   # about once a second
+                self.emit("notice", text="level " + "█" * min(30, int(max(levels[-12:]) / 150)) +
+                          f"  {max(levels[-12:]):.0f}")
+            if len(levels) * FRAME_SECONDS >= seconds:
+                break
+        loud, quiet = max(levels), min(levels)
+        self.log(f"mic test on {name}: quietest {quiet:.0f}, loudest {loud:.0f}")
+        if loud < 50:
+            verdict = ("I hear nothing at all: the microphone is muted, blocked, or not the right one. Check "
+                       "Windows Settings → Privacy & security → Microphone → \"Let desktop apps access your "
+                       "microphone\", and Settings → System → Sound → Input.")
+        elif loud < 600:
+            verdict = "I hear you, but quietly. Move closer, or turn the input volume up (Settings → System → Sound)."
+        else:
+            verdict = "The microphone works. ✓"
+        self.emit("notice", text=f"Quietest {quiet:.0f}, loudest {loud:.0f}. {verdict}")
+
     def _missed(self):
         """Woke up but heard nothing. Several in a row = it's waking up by itself."""
         self.misses = getattr(self, "misses", 0) + 1
         self.log(f"   heard nothing after the wake word ({self.misses} in a row)")
         if self.misses == 3:
-            self.emit("notice", text="I keep waking up without hearing anything. If you didn't say \"Hey Jarvis\", "
+            self.emit("notice", text="I keep waking up without hearing anything. If you didn't say "
+                                     f"\"{self.wake_phrase()}\", "
                                      "it's background noise: raise wake_threshold in config.local.yaml "
                                      "(try 0.5), or run: python -m agent.voice check wake")
 
-    def _frames_until_typed(self):
-        """The microphone, but it stops as soon as you type, so typing never waits on listening."""
+    def _frames_until_typed(self, skip=3):
+        """The microphone, but it stops as soon as you type, so typing never waits on listening.
+        The first `skip` frames (~0.25 s) are dropped: they can hold the beep's echo.
+        It also notes how loud the recording was, for the log."""
+        from agent.voice.audio import level  # noqa: PLC0415
+        self.heard_levels = []
         for frame in self.mic.frames():
             if not self.inbox.empty() or self.quitting.is_set() or self.asleep.is_set():
                 return
+            if skip:
+                skip -= 1
+                continue
+            self.heard_levels.append(level(frame))
             yield frame
+
+    def _room_level(self):
+        """The background level from just before the wake word (a low percentile, so the
+        wake word itself doesn't count)."""
+        levels = sorted(getattr(self, "background", None) or [])
+        return levels[len(levels) // 4] if len(levels) >= 5 else None
 
     def _hear(self):
         from agent.voice.listen import record_utterance  # noqa: PLC0415
+        self.said_only_wake_words = False
         if self.voice.get("beep"):
             self.voice["beep"]()
         self.mic.clear()
-        audio = record_utterance(self._frames_until_typed(), start_timeout=7.0)
-        return strip_wake_words(self.voice["stt"].transcribe(audio)) if audio is not None else ""
+        self._state("hearing")                      # orange ring + "Listening…": talk now
+        room = self._room_level()
+        audio = record_utterance(self._frames_until_typed(), start_timeout=7.0, noise_floor=room)
+        levels = getattr(self, "heard_levels", None) or [0.0]
+        summary = (f"{len(levels) * 0.08:.1f}s, room {room or 0:.0f}, quietest {min(levels):.0f}, "
+                   f"loudest {max(levels):.0f}")
+        if audio is None:
+            self.log(f"   recording: no speech found ({summary})")
+            return ""
+        self._state("thinking")
+        text = self.voice["stt"].transcribe(audio)
+        raw = getattr(self.voice["stt"], "last_raw", text)
+        self.log(f"   recording: {len(audio) / 16000:.1f}s of speech ({summary}); words: {raw!r}")
+        command = strip_wake_words(text)
+        self.said_only_wake_words = bool(text) and not command
+        return command
 
     def _speak(self, text):
         """Show it in full, say a shortened version."""
@@ -312,7 +388,15 @@ def default_load_voice(settings, log):
     if not model.exists():
         raise FileNotFoundError("voice files missing; run: python -m agent.voice download")
     log("Loading voice…")
+    try:
+        import sounddevice as sd  # noqa: PLC0415
+        device = sd.query_devices(v["input_device"] if v["input_device"] is not None else None, kind="input")
+        mic_name = device["name"]
+    except Exception as e:
+        mic_name = f"the default microphone ({e})"
+    log(f"Microphone: {mic_name}")
     return {
+        "mic_name": mic_name,
         "speaker": Speaker(model, v["effect"]),
         "stt": Transcriber(v["stt_model"], hints=known_names(settings)),
         "wake": WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"]),

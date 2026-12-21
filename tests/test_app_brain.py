@@ -277,3 +277,43 @@ def test_repeated_empty_wakes_suggest_a_higher_threshold(monkeypatch):
     assert wait_for(lambda: any("wake_threshold" in n["text"] for n in rec.names("notice")))
     assert not any("didn't catch" in n["text"] for n in rec.names("notice"))     # no spam
     brain.quit()
+
+
+def test_microphone_test_reports_levels(monkeypatch):
+    class LoudMic(Mic):
+        def frames(self):
+            n = 0
+            while True:
+                n += 1
+                time.sleep(0.001)
+                yield np.full(1280, 2000 if n % 3 else 100, np.int16)
+    counts = {"opened": 0, "closed": 0}
+    voice = {**voice_parts([], wakes=0), "microphone": lambda: LoudMic(counts), "mic_name": "Realtek Mic"}
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: brain.state == "listening")
+    brain.test_microphone()
+    assert wait_for(lambda: any("The microphone works" in n["text"] for n in rec.names("notice")))
+    assert any("Testing Realtek Mic" in n["text"] for n in rec.names("notice"))
+    brain.quit()
+
+
+def test_silent_microphone_is_explained(monkeypatch):
+    voice = {**voice_parts([], wakes=0), "mic_name": "Mic"}       # the fake Mic gives pure silence
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: brain.state == "listening")
+    brain.test_microphone()
+    assert wait_for(lambda: any("hear nothing at all" in n["text"] for n in rec.names("notice")), seconds=4)
+    brain.quit()
+
+
+def test_saying_the_wake_word_twice_gets_a_yes():
+    voice = voice_parts(["Hey Jarvis.", "open brave", "yes"], wakes=1)
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: agent.heard == ["open brave"])
+    assert voice["speaker"].said[0] == "Yes?"
+    states = [d["value"] for d in rec.names("state")]
+    assert "hearing" in states and states.index("hearing") < states.index("thinking")
+    brain.quit()

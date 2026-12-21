@@ -78,3 +78,14 @@ def test_installer_is_plain_ascii_for_windows_powershell():
     for step in ("Python.Python.3.12' 'Python 3.12' @('--scope', 'user')", "'Ollama.Ollama'", "pull $Model",
                  "agent.voice download", "--make-icon", "GetFolderPath('Startup')", "-m', 'agent.app'"):
         assert step in text, step
+
+
+def test_state_words_use_the_wake_phrase():
+    assert look.state_words("listening", "Hey Shiro") == 'listening for "Hey Shiro"'
+    assert look.state_words("thinking", "Hey Shiro") == "thinking"
+
+
+def test_bubbles_never_cover_the_face():
+    for bubble_h in (40, 90, 200):
+        x, y = look.place_bubbles(900, 600, 280, bubble_h, SCREEN)
+        assert y + bubble_h - 14 <= 600 + 4       # the visible bubble (above its 14 px margin) ends above the icon

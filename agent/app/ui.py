@@ -10,7 +10,7 @@ import time
 import yaml
 from PySide6.QtCore import (QEasingCurve, QObject, QParallelAnimationGroup, QPoint, QPointF,
                             QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal)
-from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
@@ -32,6 +32,20 @@ def screen_rect(point=None):
     screen = QGuiApplication.screenAt(point) if point is not None else None
     geo = (screen or QGuiApplication.primaryScreen()).availableGeometry()
     return geo.x(), geo.y(), geo.width(), geo.height()
+
+
+def light_theme(qt):
+    """Fusion style with a light palette, so text is never white on white in dark mode."""
+    qt.setStyle("Fusion")
+    palette = QPalette()
+    for role, colour in ((QPalette.ColorRole.Window, "#f7f7f8"), (QPalette.ColorRole.WindowText, "#1f2328"),
+                         (QPalette.ColorRole.Base, "#ffffff"), (QPalette.ColorRole.AlternateBase, "#f0f1f3"),
+                         (QPalette.ColorRole.Text, "#1f2328"), (QPalette.ColorRole.Button, "#ffffff"),
+                         (QPalette.ColorRole.ButtonText, "#1f2328"), (QPalette.ColorRole.Highlight, "#4c8dff"),
+                         (QPalette.ColorRole.HighlightedText, "#ffffff"), (QPalette.ColorRole.ToolTipBase, "#ffffff"),
+                         (QPalette.ColorRole.ToolTipText, "#1f2328"), (QPalette.ColorRole.PlaceholderText, "#9aa0a6")):
+        palette.setColor(role, QColor(colour))
+    qt.setPalette(palette)
 
 
 class Bridge(QObject):
@@ -64,7 +78,7 @@ class FloatingIcon(QWidget):
 
     def set_state(self, state):
         self.state = state
-        self.setToolTip(f"{persona.name(self.app.settings)}: {look.STATE_WORDS.get(state, state)}")
+        self.setToolTip(f"{persona.name(self.app.settings)}: {look.state_words(state, self.app.brain.wake_phrase())}")
 
     # -- mouse: click opens the chat, drag moves, right-click shows the menu
     def mousePressEvent(self, event):
@@ -142,7 +156,7 @@ class FloatingIcon(QWidget):
         else:
             if self.state == "listening":
                 glow = look.breathe(t)
-            elif self.state == "speaking":
+            elif self.state in {"speaking", "hearing"}:
                 glow = look.breathe(t, period=0.45)
             elif self.state in {"waiting", "starting"}:
                 glow = look.breathe(t, period=1.2)
@@ -248,7 +262,7 @@ class Bubbles(QWidget):
         label = QLabel(text if len(text) < 400 else text[:400] + "…")
         label.setWordWrap(True)
         label.setFont(QFont(FONT, 10))
-        natural = label.fontMetrics().horizontalAdvance(max(label.text().splitlines() or [""], key=len)) + 30
+        natural = label.fontMetrics().horizontalAdvance(max(label.text().splitlines() or [""], key=len)) + 34
         label.setFixedWidth(min(look.BUBBLE_MAX_W, natural))   # a fixed width, or Qt squeezes wrapped text
         label.setStyleSheet(
             "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; }"
@@ -256,13 +270,22 @@ class Bubbles(QWidget):
         shadow = QGraphicsDropShadowEffect(blurRadius=14, offset=QPointF(0, 2), color=QColor(0, 0, 0, 70))
         label.setGraphicsEffect(shadow)
         self.layout_.addWidget(label, alignment=Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
-        self.adjustSize()
+        self.fit()
         self.reposition()
         if not self.isVisible():
             self.setWindowOpacity(0.0)
             self.show()
         self._animate(self.windowOpacity(), 1.0, slide=True)
         self.hide_timer.start(int(look.bubble_seconds(text) * 1000))
+
+    def fit(self):
+        """Size the window to the wrapped text. (adjustSize() under-measures word-wrapped
+        labels, and the text then spills down over the face.)"""
+        labels = [self.layout_.itemAt(i).widget() for i in range(self.layout_.count())]
+        width = max([label.width() for label in labels] + [60]) + 12
+        height = sum(label.heightForWidth(label.width()) for label in labels)
+        height += 6 + 14 + 6 * max(0, len(labels) - 1)          # margins and spacing
+        self.setFixedSize(width, height)
 
     def reposition(self):
         icon = self.app.icon
@@ -313,6 +336,7 @@ CHAT_STYLE = """
 QScrollArea { border: none; background: transparent; }
 #messages { background: transparent; }
 QLineEdit { border: 1px solid #d0d4da; border-radius: 16px; padding: 0 14px; min-height: 34px; font: 10pt "Segoe UI";
+            color: #1f2328; selection-background-color: #4c8dff; selection-color: white;
             background: white; }
 QLineEdit:focus { border-color: #4c8dff; }
 #send { border: none; border-radius: 16px; background: #4c8dff; color: white; font: 600 10pt "Segoe UI";
@@ -418,26 +442,27 @@ class ChatWindow(QWidget):
         self.messages.addLayout(row)
         self.last_small = None
 
-    def _label(self, text, max_width, padding, style):
+    def _label(self, text, max_width, padding, style, size=10):
         label = QLabel(text)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        label.setFont(QFont(FONT, size))           # set before measuring, so the width is right
         label.setStyleSheet(style)
         natural = label.fontMetrics().horizontalAdvance(max(text.splitlines() or [""], key=len)) + padding
         label.setFixedWidth(min(max_width, natural))       # short text: its own width; long: wraps
         return label
 
     def add_message(self, text, mine):
-        label = self._label(text, int(look.CHAT_W * 0.78), 30,
-                            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; "
-                            "font: 10pt 'Segoe UI'; }" % (("#4c8dff", "white") if mine else ("white", "#1f2328")))
+        label = self._label(text, int(look.CHAT_W * 0.78), 34,
+                            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; }"
+                            % (("#4c8dff", "white") if mine else ("white", "#1f2328")))
         self._add(label, "right" if mine else "left")
         self._fade_in(label)
 
     def add_small(self, text, centre=False):
         if text == self.last_small:       # don't repeat the same note line after line
             return
-        label = self._label(text, int(look.CHAT_W * 0.9), 6, "QLabel { color: #6b7280; font: 9pt 'Segoe UI'; }")
+        label = self._label(text, int(look.CHAT_W * 0.9), 8, "QLabel { color: #6b7280; }", size=9)
         self._add(label, "centre" if centre else "left")
         self.last_small = text
 
@@ -563,6 +588,7 @@ class ShiroApp:
     def __init__(self, settings, brain_factory, state_file, log):
         self.qt = QApplication.instance() or QApplication([])
         self.qt.setQuitOnLastWindowClosed(False)
+        light_theme(self.qt)       # Shiro's own colours, even when Windows is in dark mode
         self.settings = settings
         self.state_file = state_file
         self.log = log
@@ -618,10 +644,12 @@ class ShiroApp:
     def show_menu(self, point):
         menu = QMenu()
         name = persona.name(self.settings)
-        status = QAction(f"{name}: {look.STATE_WORDS.get(self.icon.state, self.icon.state)}", menu, enabled=False)
+        status = QAction(f"{name}: {look.state_words(self.icon.state, self.brain.wake_phrase())}", menu, enabled=False)
         menu.addAction(status)
         menu.addSeparator()
         menu.addAction("Open chat", self.open_chat)
+        if self.icon.state not in {"asleep", "text-only", "starting", "waiting", "error"}:
+            menu.addAction("Test microphone", self.test_microphone)
         if self.icon.state == "asleep":
             menu.addAction("Wake (microphone on)", self.brain.wake)
         elif self.icon.state != "text-only":
@@ -634,6 +662,10 @@ class ShiroApp:
         menu.addAction(f"Quit {name}", self.quit)
         menu.exec(point)
 
+    def test_microphone(self):
+        self.open_chat()
+        self.brain.test_microphone()
+
     def toggle_startup(self, on):
         ok, message = startup.install() if on else startup.remove()
         self.chat.add_small(message, centre=True)
@@ -645,7 +677,9 @@ class ShiroApp:
         chat_open = self.chat.isVisible()
         if name == "state":
             self.icon.set_state(data["value"])
-            self.chat.status.setText(look.STATE_WORDS.get(data["value"], data["value"]))
+            if data["value"] == "hearing" and not chat_open:
+                self.bubbles.add("Listening…", mine=False)
+            self.chat.status.setText(look.state_words(data["value"], self.brain.wake_phrase()))
         elif name == "heard":
             if data.get("source") == "chat":       # already shown when you pressed Enter
                 return

@@ -12,6 +12,7 @@ STATE_COLOURS = {            # the ring around the face
     "starting": "#9aa0a6",
     "waiting": "#f2a33a",
     "listening": "#34c46a",
+    "hearing": "#ff7a45",
     "thinking": "#4c8dff",
     "speaking": "#8f6bff",
     "asleep": "#7a7f87",
@@ -21,13 +22,18 @@ STATE_COLOURS = {            # the ring around the face
 STATE_WORDS = {
     "starting": "starting…",
     "waiting": "waiting for Ollama",
-    "listening": "listening for \"Hey Jarvis\"",
+    "listening": "listening for \"{wake}\"",
+    "hearing": "go ahead, I'm listening to you",
     "thinking": "thinking",
     "speaking": "speaking",
     "asleep": "asleep, microphone off",
     "text-only": "type to me (voice is off)",
     "error": "stopped by an error, see the log",
 }
+
+
+def state_words(state, wake="Hey Jarvis"):
+    return STATE_WORDS.get(state, state).replace("{wake}", wake)
 
 
 def bubble_seconds(text):
@@ -51,9 +57,9 @@ def place_bubbles(icon_x, icon_y, bubble_w, bubble_h, screen, size=ICON):
     """Above the icon, centred on it; below it if there's no room above. Kept on screen."""
     left, top, width, height = screen
     x = icon_x + size // 2 - bubble_w // 2
-    y = icon_y - bubble_h - GAP + 14          # +14: the face has empty room above it
+    y = icon_y - bubble_h + 4                 # the bubble window's own bottom margin keeps a gap
     if y < top:
-        y = icon_y + size - 6
+        y = icon_y + size - 4
     x = min(max(x, left + 4), left + width - bubble_w - 4)
     return x, y
 

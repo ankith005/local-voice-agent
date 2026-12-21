@@ -95,6 +95,9 @@ voice:
   wake_threshold: 0.33           # how easily "Hey Jarvis" wakes him (check wake suggests one)
 ```
 
+**Your own wake word:** "Hey Shiro" instead of "Hey Jarvis" takes a model you train
+once (about an hour on Google's free Colab). See [docs/custom-wake-word.md](docs/custom-wake-word.md).
+
 Things he learns as you go (apps you added, your work setups) are saved in
 `added.local.yaml`.
 

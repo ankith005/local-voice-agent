@@ -121,3 +121,24 @@ def test_made_up_phrases_from_silence_are_dropped():
         assert clean_transcript(junk) == "", junk
     assert clean_transcript("Thank you for opening Brave") == "Thank you for opening Brave"
     assert clean_transcript("open android folder") == "open android folder"
+
+
+def test_recorder_uses_a_known_background_level():
+    """The beep's echo right after the wake word mustn't be taken as the room's level."""
+    from agent.voice.listen import record_utterance
+    echo, speech, quiet = (np.full(1280, v, np.int16) for v in (4000, 3000, 250))
+    frames = [echo] * 3 + [speech] * 10 + [quiet] * 15
+    assert record_utterance(iter(frames)) is None                         # learns 4000 as "quiet": misses you
+    audio = record_utterance(iter(frames), noise_floor=280)
+    assert audio is not None and len(audio) >= 10 * 1280
+
+
+def test_wake_phrase_from_a_built_in_name_or_your_own_model():
+    from agent.voice.wake import is_model_file, phrase_for
+    assert phrase_for("hey_jarvis") == "Hey Jarvis"
+    assert phrase_for("models/wake/hey_shiro.onnx") == "Hey Shiro"
+    assert phrase_for(r"P:\models\Hey-Shiro_v0.1.tflite") == "Hey Shiro"
+    assert is_model_file("x/hey_shiro.onnx") and not is_model_file("hey_jarvis")
+    from agent.voice.__main__ import voice_settings
+    assert voice_settings({"voice": {"wake_word": "models/wake/hey_shiro.onnx"}})["wake_phrase"] == "Hey Shiro"
+    assert voice_settings({"voice": {"wake_phrase": "Shiro"}})["wake_phrase"] == "Shiro"
