@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from agent import discover, online, projects
+from agent import discover, online, persona, projects
 from agent.permissions import Permissions
 
 URI = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)  # https:, steam:, spotify: (not C:)
@@ -214,6 +214,11 @@ class Tools:
         self.current_folder = None  # last folder opened or listed: "this drive", "here"
 
     # -- entry point -------------------------------------------------------------
+
+    def use(self, confirm, ask, choose, inform):
+        """Switch how questions reach the user (typing -> voice). Permissions ask through these too."""
+        self.confirm, self.ask, self.choose, self.inform = confirm, ask, choose, inform
+        self.permissions.confirm, self.permissions.ask = confirm, ask
     def call(self, name, args):
         handler = getattr(self, f"tool_{name}", None)
         if handler is None:
@@ -578,6 +583,26 @@ class Tools:
             parts.append(f"{len(files)} file{'s' if len(files) != 1 else ''}: " +
                          ", ".join(files[:15]) + (" …" if len(files) > 15 else ""))
         return Result(f"In {folder}: {'; '.join(parts) if parts else 'nothing'}.")
+
+    def tool_introduce(self, **_):
+        return Result(persona.introduction(self.settings))
+
+    def tool_rename(self, name, **_):
+        """Give the assistant a new name ("call yourself Max"); "Shiro" goes back to the default."""
+        new = " ".join(str(name).strip().strip(".!?\"'").split())[:30]
+        if not new:
+            return Result("What should I be called?", ok=False)
+        new = new[0].upper() + new[1:]
+        old = persona.name(self.settings)
+        if new.lower() == old.lower():
+            return Result(f"I'm already {old}.")
+        if not self.confirm(f"Call me {new} from now on?"):
+            return Result(f"OK, I'll stay {old}.")
+        self.settings.setdefault("assistant", {})["name"] = new
+        self._save("assistant", "name", new)
+        if new.lower() == persona.DEFAULT_NAME.lower():
+            return Result("Shiro again. Good to be back.")
+        return Result(f"Got it, I'm {new} now. Say 'go back to Shiro' if you miss the old name.")
 
     def tool_setup_mode(self, name, **_):
         return self._setup_mode(name, offer=False)

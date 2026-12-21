@@ -1,5 +1,9 @@
 # Local Voice Agent settings.
 
+# Who the assistant is. Rename it in config.local.yaml, or just say "call yourself Max".
+assistant:
+  name: Shiro   # after the creator's dog (not the one from Crayon Shin-chan)
+
 # The model the agent uses. Set this from the benchmark result (bench/run_bench.py).
 model: qwen3.5:4b
 
@@ -37,7 +41,15 @@ agent:
   search_url: https://duckduckgo.com/?q={query}   # opened in the browser if results can't be read
   temperature_unit: celsius        # or fahrenheit
 
-# Used from phase 2 on.
+# Voice (phase 2). Check each part with:  python -m agent.voice check
 voice:
-  wake_word: hey_jarvis
+  wake_word: hey_jarvis        # openWakeWord's built-in model
+  wake_threshold: 0.33         # 0-1; lower hears it more easily but triggers by mistake more.
+                               # 'python -m agent.voice check wake' recommends one for your voice
+  wake_vad: 0.5                # only score audio with speech in it (0 = off)
+  stt_model: small.en          # speech recognition: base.en is faster, small.en more accurate
+  voice: en_US-hfc_male-medium
+  voice_effect: none         # none, robot or "deep robot"
+  voices_folder: models/voices
+  input_device: null           # microphone number from 'check mic'; null = Windows default
   language: en
