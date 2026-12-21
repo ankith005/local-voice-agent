@@ -8,12 +8,14 @@
 # Tip: write Windows paths inside 'single quotes'. In "double quotes" YAML treats
 # backslashes as special characters and \P, \U etc. cause errors.
 
-# Daily Launcher modes: the command that starts each one.
-# (Needs the --mode option in Daily Launcher, see docs/daily-launcher.md.)
-modes:
-  Work: 'node "P:\Personal project\daily-launcher\launcher.js" --mode Work'
-  Normal use: 'node "P:\Personal project\daily-launcher\launcher.js" --mode "Normal use"'
-  Games: steam://open/games   # a link works too: this opens your Steam library
+# Modes: you don't need to write these. Say "start work" (or "set up study") and the
+# agent sets one up with you: which project folders, how each starts, VS Code, git,
+# extra sites. It's saved in added.local.yaml.
+# You can also point a mode at any command or link, e.g. Daily Launcher
+# (see docs/daily-launcher.md) or a Steam library:
+modes: {}
+#  Work: 'node "P:\Personal project\daily-launcher\launcher.js" --mode Work'
+#  Games: steam://open/games
 
 # Apps: a command (like `code`), a program path, or a URI (like spotify:).
 apps:

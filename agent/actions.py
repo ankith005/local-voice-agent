@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -22,7 +23,8 @@ from pathlib import Path
 
 import yaml
 
-from agent import discover, online
+from agent import discover, online, projects
+from agent.permissions import Permissions
 
 URI = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)  # https:, steam:, spotify: (not C:)
 FILLER = {"the", "a", "an", "app", "application", "game", "website", "site", "my", "please"}
@@ -50,6 +52,16 @@ class System:
             flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         subprocess.Popen(command, shell=True, creationflags=flags,  # noqa: S602 - command comes from the allowlist
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def terminal(self, folder, command, title="Agent"):
+        """A new terminal window in `folder` running `command`; it stays open."""
+        if sys.platform == "win32":
+            inner = f'cmd /k "{command}"' if command else "cmd"
+            subprocess.Popen(f'start "{title}" /D "{folder}" {inner}', shell=True,  # noqa: S602
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            subprocess.Popen(command, shell=True, cwd=folder,  # noqa: S602
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def fetch(self, url, timeout=10):
         """Read a web page or API. Only called after the user approved going online."""
@@ -97,6 +109,9 @@ class DryRunSystem(System):
 
     def notify(self, text):
         self.record("notify", text)
+
+    def terminal(self, folder, command, title="Agent"):
+        self.record("terminal", f"{folder} > {command}")
 
 
 # ---------------------------------------------------------------- finding names
@@ -154,6 +169,9 @@ class Result:
     data: dict = field(default_factory=dict)
 
 
+BROWSE = re.compile(r"^\s*(?:browse|list|show)\b|\b(?:list|browse|show)\b.*\b(?:folders?|directories|drive)\b", re.I)
+SPECIAL_FOLDERS = {"downloads": "Downloads", "documents": "Documents", "docs": "Documents", "desktop": "Desktop",
+                   "pictures": "Pictures", "photos": "Pictures", "videos": "Videos", "music": "Music"}
 KINDS = {"app": "apps", "game": "games", "site": "sites"}
 KIND_WORDS = {"app": "app", "apps": "app", "application": "app", "program": "app", "software": "app",
               "game": "game", "games": "game", "site": "site", "sites": "site", "website": "site", "web": "site"}
@@ -168,25 +186,32 @@ class Tools:
       confirm(question) -> bool      yes/no
       ask(question) -> str           free answer ("" = skip)
       choose(question, options) -> index or None
+      inform(message)                a progress note, no answer needed
     """
 
     INFO_TOOLS = {"search_notes"}
 
-    def __init__(self, settings, system=None, confirm=None, ask=None, choose=None, root="."):
+    def __init__(self, settings, system=None, confirm=None, ask=None, choose=None, inform=None, root="."):
         self.settings = settings
         self.system = system or System()
         self.confirm = confirm or (lambda question: False)  # defaults: never say yes, never answer
         self.ask = ask or (lambda question: "")
         self.choose = choose or (lambda question, options: None)
+        self.inform = inform or (lambda message: None)  # tell the user what it's doing (spoken in phase 2)
         self.root = Path(root)
         agent_cfg = settings.get("agent") or {}
         self.added_path = self.root / agent_cfg.get("added_file", "added.local.yaml")
+        self.permissions = Permissions(self.root / agent_cfg.get("permissions_file", "permissions.local.yaml"),
+                                       confirm=self.confirm, ask=self.ask, remember=not self.system.dry_run)
+        vscode = agent_cfg.get("vscode_state", "auto")  # VS Code's recent-folders file; "" turns it off
+        self.vscode_state = projects.vscode_state_file() if vscode == "auto" else (Path(vscode) if vscode else None)
         folders = agent_cfg.get("shortcut_folders")
         self.shortcut_folders = [Path(f) for f in folders] if folders is not None else discover.default_shortcut_folders()
         self.log_path = self.root / agent_cfg.get("log_file", "logs/actions.jsonl")
         self.notes_dir = self.root / agent_cfg.get("notes_folder", "teach")
         self.search_url = agent_cfg.get("search_url", "https://duckduckgo.com/?q={query}")
         self.timers = []
+        self.current_folder = None  # last folder opened or listed: "this drive", "here"
 
     # -- entry point -------------------------------------------------------------
     def call(self, name, args):
@@ -256,8 +281,13 @@ class Tools:
             if not target:
                 return Result(f"I couldn't find anything at '{location}'.", ok=False)
 
-        if target is None and kind != "site":  # 1. look in Start menu / Desktop shortcuts
+        if target is None and kind != "site" and self.shortcut_folders and self.permissions.request_group(
+                self.shortcut_folders, "May I look at your Start menu and Desktop shortcuts to find it? "
+                                       "Nothing leaves this PC."):  # 1. look in shortcuts
             found = discover.find_shortcuts(name, self.shortcut_folders)
+        else:
+            found = []
+        if target is None and kind != "site":
             if len(found) == 1:
                 label, path = found[0]
                 if self.confirm(f"I found '{label}' in your shortcuts. Add it as the {kind} '{name}'?"):
@@ -300,6 +330,7 @@ class Tools:
         folder = path if path.is_dir() else discover.spoken_folder(text)
         if folder is None:
             return None
+        self.permissions.allow_for_now(folder)  # the user named it themselves
         programs = discover.programs_in(folder, name)
         if not programs:
             return None
@@ -312,16 +343,18 @@ class Tools:
         return str(programs[choice]) if choice is not None else None
 
     def _remember(self, kind, name, target):
+        self.settings[KINDS[kind]][name] = target
+        self._save(KINDS[kind], name, target)
+
+    def _save(self, table, name, value):
         """Save to added.local.yaml (kept apart from your hand-written config.local.yaml)."""
-        table = KINDS[kind]
-        self.settings[table][name] = target
         if self.system.dry_run:
-            self.system.record("save", f"{table}: {name} = {target}")
+            self.system.record("save", f"{table}: {name} = {value}")
             return
         data = {}
         if self.added_path.exists():
             data = yaml.safe_load(self.added_path.read_text(encoding="utf-8")) or {}
-        data.setdefault(table, {})[name] = target
+        data.setdefault(table, {})[name] = value
         header = ("# Added by the agent when you said 'add ...' or answered its questions.\n"
                   "# Safe to edit or delete. Kept out of git (*.local.yaml).\n")
         self.added_path.write_text(header + yaml.safe_dump(data, sort_keys=True, allow_unicode=True), encoding="utf-8")
@@ -331,9 +364,473 @@ class Tools:
         modes = self.settings["modes"]
         key = lookup(mode, modes)
         if not key:
-            return self._not_listed("mode", mode, modes)
-        self._launch(modes[key])
-        return Result(f"Starting {key} mode.")
+            return self._setup_mode(mode, offer=True)
+        value = modes[key]
+        if isinstance(value, dict):
+            self._run_steps(value.get("steps") or [])
+        else:  # a command or link, e.g. Daily Launcher: node launcher.js --mode Work
+            self._launch(value)
+        return Result(f"Starting {key}.")
+
+    HERE_WORDS = {"this drive", "this", "here", "it", "there", "that", "current", "this one", "same", "this folder"}
+    RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".com", ".scr"}
+
+    def _folder_for(self, path, inside=None, search_elsewhere=True):
+        """A folder from a path, a drive, "downloads", "this", or a name ("android",
+        "android/loadkom"). Names are looked for in `inside` (or the current folder) first,
+        then in the folders the user allowed. None if not found."""
+        word = normalize(path).replace("folder", "").strip()
+        if word in SPECIAL_FOLDERS:
+            return Path.home() / SPECIAL_FOLDERS[word]
+        if word in self.HERE_WORDS:
+            return self.current_folder                 # the folder you were just working with
+        folder = self._as_folder(path)
+        if folder and folder.is_dir():
+            return folder
+        name = re.sub(r"\b(?:folder|directory|dir)\b", "", str(path), flags=re.I).strip()
+        parts = [p for p in re.split(r"[\\/]+", name) if p.strip()]
+        if not parts:
+            return None
+
+        # the first part: inside the given/current folder first (typos OK there), then allowed folders
+        found = []
+        near = Path(inside) if inside else self.current_folder
+        if near and Path(near).is_dir() and self.permissions.is_allowed(near):
+            found = projects.find_folders(parts[0], [near], max_depth=3, min_score=0.75)
+        if not found and not inside:
+            found = projects.find_folders(parts[0], self.permissions.roots())
+        if not found and search_elsewhere and not inside and not self.permissions.roots():
+            where = self.ask(f"I don't know where '{parts[0]}' is. Which folder or drive should I look in? (e.g. P:)") or ""
+            place = self._as_folder(where)
+            if place and self.permissions.request(place, f"to find the folder '{parts[0]}'"):
+                found = projects.find_folders(parts[0], [place])
+        folder = self._pick_folder(found, parts[0])
+
+        # the rest: "android/loadkom" -> loadkom inside android
+        for part in parts[1:]:
+            if folder is None:
+                return None
+            found = projects.find_folders(part, [folder], max_depth=3, min_score=0.75)
+            folder = self._pick_folder(found, part)
+        return folder
+
+    def _pick_folder(self, found, name):
+        exact = [f for f in found if discover.squash(f.name) == discover.squash(name)]
+        if len(exact) == 1:  # exactly one folder with that name: no need to ask
+            return exact[0]
+        if len(found) == 1:
+            return found[0] if self.confirm(f"Found {found[0]}. Is that it?") else None
+        if found:
+            choice = self.choose(f"Which '{name}'?", [str(f) for f in found])
+            return found[choice] if choice is not None else None
+        return None
+
+    def _folder_not_found(self, name):
+        """Offer ways forward instead of giving up."""
+        options = []
+        if self.current_folder:
+            options.append(f"Look inside {self.current_folder} and pick it from a list")
+        options += ["Search another folder or drive", "Cancel"]
+        choice = self.choose(f"I couldn't find '{name}'. What would you like?", options)
+        picked = options[choice] if choice is not None else "Cancel"
+        if picked.startswith("Look inside"):
+            return self._navigate(self.current_folder, ask_first=False)
+        if picked.startswith("Search another"):
+            place = self._as_folder(self.ask("Which folder or drive should I search? (e.g. P: or D:\\Projects)") or "")
+            if place and self.permissions.request(place, f"to find the folder '{name}'"):
+                found = projects.find_folders(name, [place], min_score=0.75)
+                folder = self._pick_folder(found, name)
+                if folder:
+                    return self._navigate(folder)
+                self.inform(f"Not there either. Here's what's in {place}:")
+                return self._navigate(place, ask_first=False)
+        return Result("OK.", ok=False)
+
+    def _navigate(self, folder, ask_first=True, limit=40):
+        """Go through folders by numbers until the user opens something or stops."""
+        folder = Path(folder)
+        self.current_folder = folder
+        if ask_first:
+            options = ["Open it in File Explorer", "Look inside it here", "Open it in VS Code"]
+            choice = self.choose(f"Found {folder}. What would you like?", options)
+            if choice is None or choice == 0:  # Enter: the usual thing, open it
+                self.system.open(str(folder))
+                return Result(f"Opening {folder}.")
+            if choice == 2:
+                self.system.run(f'code "{folder}"')
+                return Result(f"Opening {folder} in VS Code.")
+        while True:
+            if not self.permissions.request(folder, "to list what's in it so you can pick"):
+                return Result("OK, I won't look inside.", ok=False)
+            self.current_folder = folder
+            dirs = projects.subfolders(folder)
+            try:
+                files = sorted((f for f in folder.iterdir() if f.is_file() and not f.name.startswith(".")),
+                               key=lambda f: f.name.lower())
+            except OSError:
+                files = []
+            items = (dirs + files)[:limit]
+            commands = projects.detect(folder, self.permissions.is_allowed)["commands"][:2]
+            entries = [("📂 Open this folder in File Explorer", ("explorer", None)),
+                       ("💻 Open this folder in VS Code", ("vscode", None)),
+                       ("🖥 Open a terminal here", ("terminal", None))]
+            entries += [(f"▶ Run {c}", ("run", c)) for c in commands]
+            entries += [(f"{d.name}\\" if d.is_dir() else d.name, ("item", d)) for d in items]
+            if not self._too_broad(folder):
+                entries.append(("⬆ Up one level", ("up", None)))
+            more = f" (showing {limit} of {len(dirs) + len(files)})" if len(dirs) + len(files) > limit else ""
+            choice = self.choose(f"In {folder}{more}:", [label for label, _ in entries])
+            if choice is None:
+                return Result(f"OK, I'm in {folder}. Say 'open … in that' or 'run this' to go on from here.")
+            action, value = entries[choice][1]
+            if action == "explorer":
+                self.system.open(str(folder))
+                return Result(f"Opening {folder}.")
+            if action == "vscode":
+                self.system.run(f'code "{folder}"')
+                return Result(f"Opening {folder} in VS Code.")
+            if action == "terminal":
+                self.system.terminal(str(folder), "", folder.name)
+                return Result(f"Opened a terminal in {folder}.")
+            if action == "run":
+                self.system.terminal(str(folder), value, folder.name)
+                return Result(f"Running {value} in {folder.name}.")
+            if action == "up":
+                folder = folder.parent
+                continue
+            if value.is_dir():
+                folder = value
+                continue
+            if value.suffix.lower() in self.RUNNABLE and not self.confirm(f"{value.name} is a program. Run it?"):
+                continue
+            self.system.open(str(value))
+            return Result(f"Opening {value}.")
+
+    def tool_open_folder(self, path, inside=None, **_):
+        """Find a folder and ask what to do with it: open in Explorer, look inside here
+        (numbered lists, all the way down to a file), or open in VS Code."""
+        if inside and normalize(inside) in self.HERE_WORDS:
+            inside = self.current_folder
+        folder = self._folder_for(path, inside=inside)
+        if not folder or not Path(folder).is_dir():
+            name = re.sub(r"\b(?:folder|directory|dir)\b", "", str(path), flags=re.I).strip()
+            return self._folder_not_found(name or str(path))
+        return self._navigate(folder)
+
+    def _here_or(self, path):
+        if not path or normalize(path) in self.HERE_WORDS | {"project", "this project", "the project", "folder"}:
+            return self.current_folder
+        return self._folder_for(path)
+
+    def tool_open_terminal(self, path="this", command="", **_):
+        """A terminal window in a folder ("open a terminal here")."""
+        folder = self._here_or(path)
+        if not folder or not Path(folder).is_dir():
+            return Result("Which folder? Say 'open android folder' first, or give a path.", ok=False)
+        self.current_folder = Path(folder)
+        self.system.terminal(str(folder), command or "", Path(folder).name)
+        return Result(f"Opened a terminal in {folder}" + (f" running {command}." if command else "."))
+
+    def tool_run_project(self, path="this", **_):
+        """Start a project with its usual command ("run this", "run the backend")."""
+        folder = self._here_or(path)
+        if not folder or not Path(folder).is_dir():
+            return Result("Which project? Say 'open android folder' and go to it first, or give its name.", ok=False)
+        folder = Path(folder)
+        self.current_folder = folder
+        readable = self.permissions.request_folder_or_files(folder, "to see how the project starts")
+        info = projects.detect(folder, readable)
+        commands = info["commands"]
+        if len(commands) == 1:
+            command = commands[0]
+        elif commands:
+            choice = self.choose(f"How should {folder.name} start?", commands + ["Type a different command"])
+            command = commands[choice] if choice is not None and choice < len(commands) else None
+        else:
+            command = None
+        if not command:
+            command = (self.ask(f"How do you start {folder.name}? Type the command.") or "").strip()
+        if not command:
+            return Result("OK, not running anything.", ok=False)
+        self.system.terminal(str(folder), command, folder.name)
+        return Result(f"Running {command} in {folder.name}.")
+
+    def tool_list_folder(self, path, inside=None, **_):
+        """Say what's inside a folder (names only), after permission."""
+        if inside and normalize(inside) in self.HERE_WORDS:
+            inside = self.current_folder
+        folder = self._folder_for(path, inside=inside)
+        if not folder or not Path(folder).is_dir():
+            return Result(f"I couldn't find the folder '{path}'.", ok=False)
+        if not self.permissions.request(folder, "to list what's in it"):
+            return Result("OK, I won't look inside.", ok=False)
+        self.current_folder = Path(folder)
+        folders = projects.subfolders(folder)
+        try:
+            files = sorted(f.name for f in folder.iterdir() if f.is_file() and not f.name.startswith("."))
+        except OSError:
+            files = []
+        parts = []
+        if folders:
+            parts.append(f"{len(folders)} folder{'s' if len(folders) != 1 else ''}: " +
+                         ", ".join(d.name for d in folders[:30]) + (" …" if len(folders) > 30 else ""))
+        if files:
+            parts.append(f"{len(files)} file{'s' if len(files) != 1 else ''}: " +
+                         ", ".join(files[:15]) + (" …" if len(files) > 15 else ""))
+        return Result(f"In {folder}: {'; '.join(parts) if parts else 'nothing'}.")
+
+    def tool_setup_mode(self, name, **_):
+        return self._setup_mode(name, offer=False)
+
+    # -- modes made of steps ------------------------------------------------------------
+    def _run_steps(self, steps):
+        for step in steps:
+            if "project" in step:
+                folder = step["project"]
+                command = step.get("command") or ""
+                if step.get("git_status"):
+                    command = f"git status & {command}" if command else "git status"
+                if command:
+                    self.system.terminal(folder, command, step.get("title") or Path(folder).name)
+                if step.get("open_folder") or not command:
+                    self.system.open(folder)
+                if step.get("editor"):
+                    self.system.run(f'code "{folder}"')
+            elif "open" in step:
+                self._launch(step["open"])
+            elif "wait" in step and not self.system.dry_run:
+                time.sleep(min(float(step["wait"]), 30))
+
+    def _setup_mode(self, name, offer):
+        """A short conversation that builds a mode (projects, how they start, git, extras)."""
+        label = " ".join(w.capitalize() for w in normalize(name).split()) or "Work"
+        if offer and not self.confirm(f"I don't have a {label} setup yet. Want to set one up now?"):
+            return Result(f"OK. Say 'set up {label.lower()}' whenever you like.", ok=False)
+        steps = []
+        while True:
+            folder = self._ask_for_project(first=not any("project" in s for s in steps))
+            if folder is None:
+                break
+            steps += self._project_steps(folder)
+        steps += self._extra_steps(label)
+        if not steps:
+            return Result(f"Nothing added, so no {label} setup yet.", ok=False)
+
+        self.settings["modes"][label] = {"steps": steps}
+        self._save("modes", label, {"steps": steps})
+        names = [Path(s["project"]).name for s in steps if "project" in s]
+        summary = f"Saved your {label} setup" + (f" with {', '.join(names)}" if names else "") + "."
+        if self.confirm(f"{summary} Start it now?"):
+            self._run_steps(steps)
+            return Result(f"{summary} Starting it.")
+        return Result(f"{summary} Say 'start {label.lower()}' to run it.")
+
+    def _ask_for_project(self, first):
+        question = ("Which project folder? Give a path, or just its name." if first else
+                    "Add another project? Give a folder or name, or press Enter to finish.")
+        while True:
+            answer = (self.ask(question) or "").strip().strip('"')
+            if not answer:
+                return None
+            if BROWSE.search(answer):                       # "browse", "list folders in this drive"
+                where = re.search(r"\b(?:in|on|inside|under|of)\s+(.+)$", answer, re.I)
+                start = self._as_folder(where.group(1)) if where else None   # "this drive" -> None
+                chosen = self._browse(start or self._browse_start())
+                if chosen:
+                    return chosen
+                question = "Which project folder? Give a path or name, or say 'browse'."
+                continue
+            name, place = answer, None
+            search = discover.parse_search(answer)        # "search P:", "find backend in P:"
+            if search:
+                name, where = search
+                place = self._as_folder(where) if where else None
+                if where and not place:
+                    question = f"I couldn't find the place '{where}'. Which project folder?"
+                    continue
+            else:
+                # Naming a folder lets the agent find it; reading inside it is asked separately.
+                folder = self._as_folder(answer)
+                if folder and (Path(discover.clean_location(answer)).is_dir() or self.confirm(f"Is it {folder}?")):
+                    if not self._too_broad(folder):
+                        return folder
+                    name, place = None, folder                  # "P:" is a place to search, not a project
+
+            if place and not name:
+                name = (self.ask(f"What's the project folder called? I'll look for it in {place}.") or "").strip()
+                if not name:
+                    continue
+            if place:
+                found = projects.find_folders(name, [place]) if self.permissions.request(
+                    place, "to search it for project folders by name") else []
+            else:
+                found = self._find_project_folder(name)
+            chosen = self._pick(found, name)
+            if chosen:
+                return chosen
+            if place and self.confirm(f"I couldn't find '{name}'. Want to browse the folders in {place}?"):
+                chosen = self._browse(place)
+                if chosen:
+                    return chosen
+            question = f"I couldn't find '{name}'. Try another name, the full path, or say 'browse'."
+
+    def _browse_start(self):
+        roots = self.permissions.roots()
+        if roots:
+            return roots[0]
+        answer = self.ask("Where should I start browsing? (e.g. P: or P:\\Personal project)") or ""
+        return self._as_folder(answer)
+
+    def _browse(self, folder, limit=25):
+        """Pick a folder step by step from numbered lists of subfolders."""
+        folder = Path(folder) if folder else None
+        while folder:
+            if not self.permissions.request(folder, "to list the folders in it so you can pick one"):
+                return None
+            children = projects.subfolders(folder)
+            shown = children[:limit]
+            use = [] if self._too_broad(folder) else [f"✓ Use this folder ({folder.name})"]
+            up = [] if self._too_broad(folder) else ["⬆ Up one level"]
+            options = use + [d.name for d in shown] + up + ["Type a name instead"]
+            more = f" (showing {limit} of {len(children)})" if len(children) > limit else ""
+            choice = self.choose(f"In {folder}{more}:", options)
+            if choice is None:
+                return None
+            picked = options[choice]
+            if use and choice == 0:
+                return folder
+            if picked == "⬆ Up one level":
+                folder = folder.parent
+            elif picked == "Type a name instead":
+                name = (self.ask(f"Which folder in {folder}?") or "").strip()
+                match = [d for d in children if discover.similarity(name, d.name) >= 0.85] if name else []
+                folder = match[0] if match else folder
+            else:
+                folder = shown[choice - len(use)]
+        return None
+
+    @staticmethod
+    def _too_broad(folder):
+        """A whole drive (or filesystem root) is a place to search, never a project."""
+        folder = Path(folder)
+        return folder.parent == folder
+
+    def _pick(self, found, name):
+        if len(found) == 1 and self.confirm(f"Found {found[0]}. Is that it?"):
+            return found[0]
+        if len(found) > 1:
+            choice = self.choose(f"Which one is '{name}'?", [str(f) for f in found])
+            if choice is not None:
+                return found[choice]
+        return None
+
+    def _find_project_folder(self, name):
+        # 1. folders you already allowed
+        found = projects.find_folders(name, self.permissions.roots())
+        if found:
+            return found
+        # 2. VS Code's recent folders: the folder itself, or inside one of them
+        state = self.vscode_state
+        vscode_files = [f for f in (state, state.with_name("storage.json")) if f.exists()] if state else []
+        if vscode_files and self.permissions.request_group(
+                vscode_files, "May I read VS Code's list of recently opened folders, to find your project? "
+                              "Nothing leaves this PC."):
+            folders, why = projects.vscode_recent(state)
+            recent = [f for f in folders if f.is_dir()]
+            matches = [f for f in recent if discover.similarity(name, f.name) >= 0.85]
+            if matches:
+                return matches
+            if recent:
+                self.inform(f"'{name}' isn't one of the {len(recent)} folders you opened recently in VS Code.")
+                if self.permissions.request_group(
+                        recent, f"May I search inside those {len(recent)} recent folders for '{name}'? "
+                                "Nothing leaves this PC."):
+                    found = projects.find_folders(name, recent, max_depth=3)
+                    if found:
+                        return found
+            else:
+                self.inform(f"I couldn't get recent folders from VS Code ({why}).")
+        # 3. ask where to look
+        answer = self.ask("Which folder are your projects in? (e.g. P:\\Personal project, or just P: for the whole "
+                          "drive) I'll search inside it.") or ""
+        root = self._as_folder(answer)
+        if root and self.permissions.request(root, "to search it for project folders by name"):
+            self.inform(f"Searching {root}…")
+            return projects.find_folders(name, [root])
+        if answer.strip():
+            self.inform(f"I couldn't find a folder called '{answer.strip()}'.")
+        return []
+
+    @staticmethod
+    def _as_folder(answer):
+        """A typed or spoken location -> existing folder, or None."""
+        text = discover.clean_location(answer)
+        if text and Path(text).is_dir():
+            return Path(text)
+        return discover.spoken_folder(text) if text else None
+
+    def _project_steps(self, folder):
+        readable = self.permissions.request_folder_or_files(
+            folder, "to see how the project starts and check its git info")
+        while not projects.looks_like_project(folder, readable) and projects.subfolders(folder):
+            choice = self.choose(f"{folder.name} doesn't look like a project (no package.json, .git and so on). "
+                                 "What now?", ["Browse inside it", "Use it anyway"])
+            if choice != 0:
+                break
+            inner = self._browse(folder)
+            if not inner or inner == folder:
+                break
+            folder = inner
+            readable = self.permissions.request_folder_or_files(
+                folder, "to see how the project starts and check its git info")
+        info = projects.detect(folder, readable)
+        what = f"It's a {info['type']} project. " if info["type"] else ""
+
+        options = info["commands"] + ["Type a different command", "Just open the folder"]
+        if info["commands"]:
+            choice = self.choose(f"{what}How should {folder.name} start?", options)
+            command = options[choice] if choice is not None else None
+        else:
+            command = "Type a different command"
+        if command == "Type a different command":
+            command = (self.ask(f"How do you start {folder.name}? Type the command, "
+                                "or press Enter to just open the folder.") or "").strip() or None
+        elif command == "Just open the folder":
+            command = None
+
+        step = {"project": str(folder), "title": folder.name, "command": command,
+                "editor": self.confirm(f"Open {folder.name} in VS Code too?")}
+        steps = [step]
+        git = info["git"]
+        if git:
+            last = git.get("last_commit")
+            when = f" (last commit {last['ago']}: \"{last['message']}\")" if last else ""
+            where = f"It's on {git['host']}" if git.get("url") else "It's a git repository"
+            if git.get("url"):
+                options = [f"Open its {git['host']} page", "Show git status in its terminal", "Both", "Neither"]
+                choice = self.choose(f"{where}{when}. Also:", options)
+                if choice in (0, 2):
+                    steps.append({"open": git["url"]})
+                step["git_status"] = choice in (1, 2)
+            else:
+                step["git_status"] = self.confirm(f"{where}{when}. Show git status in its terminal?")
+        return steps
+
+    def _extra_steps(self, label):
+        answer = (self.ask(f"Anything else to open for {label}, like a site or app? "
+                           "Give names separated by commas, or press Enter to finish.") or "").strip()
+        steps = []
+        for name in [n.strip() for n in answer.split(",") if n.strip()]:
+            for table in ("sites", "apps", "games"):
+                key = lookup(name, self.settings[table])
+                if key:
+                    steps.append({"open": self.settings[table][key]})
+                    break
+            else:
+                address = normalize(name).replace(" ", "")
+                if WEB_ADDRESS.fullmatch(address):
+                    steps.append({"open": address if address.startswith("http") else f"https://{address}"})
+        return steps
 
     def tool_launch_game(self, game, **_):
         return self._open_item("game", game)

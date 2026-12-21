@@ -120,3 +120,55 @@ def test_launch_errors_are_explained(settings, tmp_path):
                            "(is Steam installed?). If it moved or was removed, say 'add game counter strike 2' "
                            "to give its new location.")
     assert explain(FileNotFoundError("x"), "C:/gone.exe") == "the file isn't there any more."
+
+
+def test_open_folder(settings, tmp_path, monkeypatch):
+    from agent.fastpath import match
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    (tmp_path / "Downloads").mkdir()
+    tools, system, _ = make_tools(settings, tmp_path)
+    assert tools.call("open_folder", {"path": "downloads"}).ok
+    assert tools.call("open_folder", {"path": str(tmp_path)}).ok
+    assert not tools.call("open_folder", {"path": "Q:\\nowhere"}).ok
+    assert system.done == [("open", str(tmp_path / "Downloads")), ("open", str(tmp_path))]
+    assert match("open P:", settings) == ("open_folder", {"path": "P:"})
+    assert match("open my downloads folder", settings) == ("open_folder", {"path": "downloads"})
+    assert match("open spotify", settings) == ("open_app", {"app": "spotify"})
+
+
+def test_folders_by_name_and_this_drive(settings, tmp_path):
+    from agent.fastpath import match
+    drive = tmp_path / "P"
+    (drive / "Android" / "App").mkdir(parents=True)
+    (drive / "Android" / "loadkom").mkdir()
+    (drive / "Android" / "notes.txt").write_text("x", encoding="utf-8")
+    (drive / "Games" / "android").mkdir(parents=True)                  # a second, deeper "android"
+    tools, system, asked = make_tools(settings, tmp_path, answer=True)
+    tools.permissions.grant(drive)                                     # P: was allowed earlier
+
+    assert tools.call("open_folder", {"path": str(drive)}).ok
+    listing = tools.call("list_folder", {"path": "this drive"})        # "this drive" = the one just opened
+    assert listing.text == f"In {drive}: 2 folders: Android, Games."
+
+    # two "android" folders: asks which, then what to do with it (0 = open in File Explorer)
+    tools.choose = lambda q, options: options.index(str(drive / "Android")) if str(drive / "Android") in options else 0
+    assert tools.call("open_folder", {"path": "android folder"}).ok
+    assert system.done[-1] == ("open", str(drive / "Android"))
+    assert tools.call("list_folder", {"path": "here"}).text == \
+        f"In {drive / 'Android'}: 2 folders: App, loadkom; 1 file: notes.txt."
+
+    assert match("open android folder", settings) == ("open_folder", {"path": "android"})
+    assert match("search Android folder", settings) == ("open_folder", {"path": "Android"})
+    assert match("find my backend folder", settings) == ("open_folder", {"path": "backend"})
+    assert match("list P:", settings) == ("list_folder", {"path": "P:"})
+    assert match("what's in the android folder", settings) == ("list_folder", {"path": "android folder"})
+
+
+def test_unknown_folder_asks_where_to_look(settings, tmp_path):
+    (tmp_path / "D" / "Work" / "android").mkdir(parents=True)
+    tools, system, asked = make_tools(settings, tmp_path, answer=True)
+    tools.ask = lambda question: (asked.append(question), str(tmp_path / "D"))[1]
+    assert tools.call("open_folder", {"path": "android"}).ok
+    assert asked[0] == "I don't know where 'android' is. Which folder or drive should I look in? (e.g. P:)"
+    assert asked[1].startswith(f"May I look inside {tmp_path / 'D'}?")
+    assert system.done == [("open", str(tmp_path / "D" / "Work" / "android"))]

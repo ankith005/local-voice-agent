@@ -15,5 +15,6 @@ def settings():
         "agent": {"log_file": "logs/actions.jsonl", "notes_folder": "teach",
                   "search_url": "https://duckduckgo.com/?q={query}",
                   "added_file": "added.local.yaml",
-                  "shortcut_folders": []},   # never search the real Start menu in tests
+                  "shortcut_folders": [],    # never search the real Start menu in tests
+                  "vscode_state": ""},       # ...or read the real VS Code history
     }

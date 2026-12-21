@@ -38,6 +38,12 @@ Bigger agents repeat the middle step several times (plan → act → look → ac
 Ours does one round, which is enough for commands and keeps it fast.
 
 ## 4. Guardrails: the rules it can't break
+- **Permissions: it only reads where you allowed.** Searching a folder, reading a
+  project's files, looking at shortcuts: each needs your yes once (saved in
+  `permissions.local.yaml`). Refuse a folder and it asks which files it may read.
+  Naming a folder lets it *find* the folder; reading inside is asked separately.
+  Why bother if it's all local? The model makes mistakes, web search is the one way
+  out (you see every query), and downloaded projects can contain harmful scripts.
 They're enforced in code, not by asking the model nicely:
 - **Allowlist:** tools only act on modes/apps/games/sites listed in your settings.
   Something new is added only with your answer: the agent looks in your Start menu
@@ -57,6 +63,7 @@ They're enforced in code, not by asking the model nicely:
 ## Where your data lives
 - `config.yaml`: shared defaults (in git).
 - `config.local.yaml`: your apps, games, paths (not in git).
-- `added.local.yaml`: what the agent added for you (not in git).
+- `added.local.yaml`: what the agent added for you, including mode setups (not in git).
+- `permissions.local.yaml`: folders and files it may read (not in git).
 - `teach/`: your notes (not in git).
 - `logs/`: what it did (not in git).

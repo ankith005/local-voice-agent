@@ -20,7 +20,7 @@ NOT_THE_MAIN_PROGRAM = re.compile(
     r"helper|elevat|cef|webhelper|service|benchmark|config|eac|easyanticheat|battleye|dotnet|vcredist",
     re.I,
 )
-SPOKEN_FILLER = {"in", "the", "folder", "slash", "backslash", "inside", "under", "on", "it's", "its", "is", "at", "my"}
+SPOKEN_FILLER = {"drive", "in", "the", "folder", "slash", "backslash", "inside", "under", "on", "it's", "its", "is", "at", "my"}
 
 
 def squash(text):
@@ -34,8 +34,9 @@ def similarity(a, b):
         return 0.0
     if a == b:
         return 1.0
-    if a in b or b in a:
-        return 0.85
+    short, long_ = sorted((a, b), key=len)
+    if short in long_ and len(short) >= 3 and len(short) >= len(long_) / 2:
+        return 0.85  # "counter strike" ~ "counter strike 2", but not "rc" ~ "search backend"
     return difflib.SequenceMatcher(None, a, b).ratio()
 
 
@@ -70,6 +71,38 @@ def find_shortcuts(name, folders, limit=5):
 
 
 # ---------------------------------------------------------------- spoken folders
+
+LEADING_WORDS = re.compile(
+    r"^(?:(?:please|search|look|find|check|try|it'?s|it\s+is|its|is|in|inside|into|on|under|at|from|my|the|folder)\s+)+",
+    re.I)
+
+
+SEARCH_REQUEST = re.compile(r"^\s*(?:please\s+)?(?:search|find|look|locate)(?:\s+for)?\s+(.+?)"
+                            r"(?:\s+(?:in|on|inside|under)\s+(.+))?\s*$", re.I)
+
+
+def parse_search(text):
+    """'search P:' -> (None, 'P:'), 'search backend' -> ('backend', None),
+    'find ui-console in P:' -> ('ui-console', 'P:'). Not a search request -> None."""
+    m = SEARCH_REQUEST.match(str(text))
+    if not m:
+        return None
+    what, where = m.group(1).strip(), m.group(2)
+    if where is None and Path(clean_location(what)).is_dir():
+        return None, what  # "search P:": only a place was given
+    return what, where
+
+
+def clean_location(text):
+    """'search in P:' -> 'P:\\', 'it's in P drive' -> 'P:\\', '"C:\\Games"' -> 'C:\\Games'.
+    A bare 'P:' would mean "the current folder on drive P" to Windows, so drives get a backslash."""
+    text = str(text).strip().strip('"').strip("'").strip()
+    text = LEADING_WORDS.sub("", text).strip().strip('"').strip("'")
+    m = re.fullmatch(r"([a-zA-Z])\s*:?\s*(?:drive)?\s*[\\/]?", text)  # "P:", "P drive", "P: drive"
+    if m:
+        return f"{m.group(1).upper()}:\\"
+    return text  # a path, or a spoken path like "p drive personal project" (see spoken_folder)
+
 
 def _drive_root(letter):
     return Path(f"{letter.upper()}:\\")

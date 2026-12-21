@@ -92,15 +92,25 @@ def test_shortcut_found_before_asking(settings, tmp_path):
     tools, system, asked = make_tools(settings, tmp_path, yes=True, shortcuts=tmp_path / "Start")
     result = tools.call("open_app", {"app": "obs studio"})
     assert result.ok and "Added obs studio" in result.text
-    assert asked == ["I found 'OBS Studio (64bit)' in your shortcuts. Add it as the app 'obs studio'?"]
+    assert asked == ["May I look at your Start menu and Desktop shortcuts to find it? Nothing leaves this PC.",
+                     "I found 'OBS Studio (64bit)' in your shortcuts. Add it as the app 'obs studio'?"]
     assert system.done == [("open", str(lnk))]
 
 
 def test_declining_the_shortcut_then_asks_for_the_location(settings, tmp_path):
     make_file(tmp_path / "Start" / "OBS Studio.lnk")
     tools, system, asked = make_tools(settings, tmp_path, yes=False, shortcuts=tmp_path / "Start")
-    assert not tools.call("open_app", {"app": "obs studio"}).ok
+    assert not tools.call("open_app", {"app": "obs studio"}).ok   # "no" to the shortcut search
     assert "Where is it?" in asked[1]
+
+
+def test_shortcut_permission_is_asked_once(settings, tmp_path):
+    make_file(tmp_path / "Start" / "OBS Studio.lnk")
+    tools, _, asked = make_tools(settings, tmp_path, yes=True, shortcuts=tmp_path / "Start")
+    tools.call("open_app", {"app": "obs studio"})
+    tools.call("open_app", {"app": "something else"})
+    assert sum("Start menu" in q for q in asked if isinstance(q, str)) == 1
+    assert "Start" in (tmp_path / "permissions.local.yaml").read_text(encoding="utf-8")
 
 
 def test_websites(settings, tmp_path):

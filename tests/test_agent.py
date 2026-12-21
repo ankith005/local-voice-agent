@@ -44,7 +44,7 @@ def test_model_picks_two_tools(settings, tmp_path):
     reply = agent.handle("start work and open claude dot ai")
     assert reply.route == "model"
     assert [a[0] for a in reply.actions] == ["run_mode", "open_website"]
-    assert reply.text == "Starting Work mode. Opening claude."
+    assert reply.text == "Starting Work. Opening claude."
     assert len(client.sent) == 1                      # action tools: no second model call
     prompt = client.sent[0]["messages"][0]["content"]
     assert "Games you can use: counter strike 2, valorant." in prompt

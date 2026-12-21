@@ -22,7 +22,11 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [x] Guardrail: asks "Did you mean…?" when the model picks something the user didn't say
 - [x] Unknown "open X" / "launch X" go straight to find-or-ask; readable launch errors
 - [x] Action log (`logs/actions.jsonl`) and `--dry-run`
-- [ ] Daily Launcher `--mode` option (docs/daily-launcher.md)
+- [x] Mode setup by conversation ("start work" / "set up study"): project folders by
+      path or name (allowed folders, VS Code recents), detected start command, VS Code,
+      git (GitHub page, git status), extra sites; saved and re-run
+- [x] Permissions: only reads inside folders/files the user allowed
+- [x] Daily Launcher `--mode` option, optional (docs/daily-launcher.md)
 - [ ] Tested on the laptop with real apps and games → release v0.1.0
 
 ## Phase 2 – Voice

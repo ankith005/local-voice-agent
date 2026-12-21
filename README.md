@@ -74,12 +74,30 @@ you> whats the weather in bengaluru
    I want to search the web for "weather bengaluru". OK? [y/N]
 ```
 
+**Your work setup:** say `start work` the first time and the agent sets it up with
+you: which project folders (by path, by name, "search P:", or say "browse" to pick
+from numbered lists of folders), how each one starts (it reads
+`package.json` and similar and suggests `npm run dev`), whether to open VS Code, the
+project's GitHub page or `git status`, and any extra sites. Next time, `start work`
+opens everything. Any name works: `set up study`, `start streaming`.
+
+**Permissions:** the agent only reads inside folders you allow. Before it searches a
+folder, reads a project's files or looks at your shortcuts, it asks, e.g. *"May I
+look inside P:\Projects\app? (to see how it starts) Nothing leaves this PC."* Say no
+and it asks which files it may read instead. Your answers are kept in
+`permissions.local.yaml`, which you can read and edit anytime.
+
+**Folders:** "open android folder" finds it in your allowed folders and asks: open in
+File Explorer, look inside it here, or open in VS Code. Looking inside gives numbered
+lists you can follow down to the file you want; "open webApp in that" carries on from
+where you are. If it can't find something, it offers to look around or search elsewhere.
+
 Something not listed yet? Just say it ("open obs", "add game minecraft"). The agent
 looks in your Start menu and Desktop shortcuts, or asks where it is (you can give a
 folder and it finds the program inside), then remembers it in `added.local.yaml`.
 
-Every action is logged in `logs/actions.jsonl`. To start Daily Launcher modes, see
-[docs/daily-launcher.md](docs/daily-launcher.md).
+Every action is logged in `logs/actions.jsonl`. Using Daily Launcher? A mode can also
+run its modes, see [docs/daily-launcher.md](docs/daily-launcher.md).
 
 ## Repo layout
 
@@ -96,8 +114,10 @@ tests/               unit tests (python -m pytest)
 
 ## Privacy
 
-Your notes (`teach/`), logs and local settings are listed in `.gitignore`, so they
-are never committed or pushed. Keep personal data there, not in tracked files.
+Everything runs on your PC. Your notes (`teach/`), logs, settings, saved setups and
+permissions (`*.local.yaml`) are listed in `.gitignore`, so they are never committed
+or pushed. The agent only goes online for a web search or weather, after you approve
+the exact query.
 
 ## License
 
