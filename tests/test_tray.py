@@ -147,7 +147,10 @@ def test_only_one_copy_runs():
 def test_startup_shortcut_script_quotes_paths():
     script = startup.install_script(Path("C:/Users/O'Neil/Startup/x.lnk"), Path("P:/a b/pythonw.exe"), Path("P:/a b"))
     assert "CreateShortcut('C:" in script and "O''Neil" in script
-    assert "$s.Arguments = '-m agent.tray'" in script and script.endswith("$s.Save()")
+    assert "$s.Arguments = '-m agent.app'" in script and script.endswith("$s.Save()")
+    assert "IconLocation" not in script
+    icon = Path("P:/a b/shiro.ico")      # written with \ on Windows, / elsewhere
+    assert f"$s.IconLocation = '{icon},0'" in startup.install_script(Path("x.lnk"), Path("y.exe"), Path("z"), icon=icon)
 
 
 def test_install_and_remove(tmp_path, monkeypatch):
@@ -157,11 +160,14 @@ def test_install_and_remove(tmp_path, monkeypatch):
     (root / ".venv" / "Scripts").mkdir(parents=True)
     (root / ".venv" / "Scripts" / "pythonw.exe").write_text("", encoding="utf-8")
     calls = []
+    (startup.startup_folder() / "Local Voice Agent.lnk").parent.mkdir(parents=True, exist_ok=True)
+    (startup.startup_folder() / "Local Voice Agent.lnk").write_text("", encoding="utf-8")   # the old tray one
     def fake_run(cmd, **kw):
         calls.append(cmd)
         startup.shortcut_path().write_text("", encoding="utf-8")   # what PowerShell would do
         return type("R", (), {"returncode": 0, "stderr": ""})()
     ok, message = startup.install(root, run=fake_run)
     assert ok and calls[0][0] == "powershell" and "Startup" in message
+    assert not (startup.startup_folder() / "Local Voice Agent.lnk").exists()   # replaced, not doubled
     assert startup.remove() == (True, "Removed. It won't start at sign-in any more.")
     assert startup.remove()[0] is False

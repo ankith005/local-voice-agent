@@ -1,3 +1,4 @@
-*.ps1 text eol=crlf
-*.cmd text eol=crlf
 * text=auto
+# Windows scripts need Windows line endings
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

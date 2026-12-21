@@ -37,7 +37,11 @@ Each phase ends with something that works on its own. Tick items as they land.
 - [x] Checked on the laptop: mic, speak, wake (calibrated), stt
 - [x] 2b: voice loop: wake → listen → agent → speak; spoken questions and answers (`--voice`, `--ptt`)
 - [x] Runs in the background from sign-in, tray icon, "go to sleep" closes the mic
-- [ ] Checked on the laptop: tray, sleep/wake, start at sign-in
+- [x] Checked on the laptop: tray, sleep/wake, start at sign-in
+- [x] 2c: desktop app: floating draggable face with animations, speech bubbles, chat window
+      with clickable questions; one-click installer (`Install Shiro.cmd`)
+- [ ] Checked on the laptop: installer from scratch, app, bubbles, chat
+- [ ] Later: nicer graphics (animated character)
 
 ## Phase 3 – Teaching it your data
 - [ ] `teach/` folder: notes, docs, Q&A files

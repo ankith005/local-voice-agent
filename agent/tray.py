@@ -1,8 +1,7 @@
 """Shiro in the background: a tray icon by the clock, no console window.
 
     .venv\\Scripts\\pythonw -m agent.tray          run it (pythonw = no window)
-    python -m agent.tray --install-startup       start it when you sign in
-    python -m agent.tray --remove-startup        stop starting it at sign-in
+    (start at sign-in now belongs to the app: python -m agent.app --install-startup)
 
 The tray icon's colour shows what it's doing; right-click it to Sleep / Wake, see the
 log, or Quit. Saying "go to sleep" closes the microphone until you choose Wake.
@@ -231,15 +230,7 @@ def start(app):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--install-startup", action="store_true", help="start it when you sign in to Windows")
-    ap.add_argument("--remove-startup", action="store_true", help="stop starting it at sign-in")
-    args = ap.parse_args(argv)
-
-    if args.install_startup or args.remove_startup:
-        from agent import startup  # noqa: PLC0415
-        ok, message = startup.install() if args.install_startup else startup.remove()
-        print(message)
-        return 0 if ok else 1
+    ap.parse_args(argv)
 
     lock = single_instance()
     if lock is None:
