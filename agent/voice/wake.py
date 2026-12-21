@@ -59,7 +59,8 @@ class WakeWord:
     def score(self, frame):
         """0 to 1: how sure it is that this frame ends the wake word."""
         scores = self.model.predict(frame)
-        return max(scores.values()) if scores else 0.0
+        self.last_score = float(max(scores.values())) if scores else 0.0
+        return self.last_score
 
     def heard(self, frame):
         return self.score(frame) >= self.threshold

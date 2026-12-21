@@ -168,11 +168,14 @@ class Brain:
                 if not self.inbox.empty():
                     self.handle(self.inbox.get_nowait(), "chat")
                 elif voice["wake"].heard(frame):
+                    score = getattr(voice["wake"], "last_score", None)
+                    self.log(f"wake word heard" + (f" (score {score:.2f})" if score is not None else ""))
                     text = self._hear()
                     if text:
+                        self.misses = 0
                         self.handle(text, "voice")
-                    else:
-                        self.emit("notice", text="(didn't catch that)")
+                    elif self.inbox.empty():
+                        self._missed()
                 else:
                     continue
                 if self.quitting.is_set() or self.asleep.is_set():
@@ -181,12 +184,28 @@ class Brain:
                 voice["wake"].reset()
                 mic.clear()
 
+    def _missed(self):
+        """Woke up but heard nothing. Several in a row = it's waking up by itself."""
+        self.misses = getattr(self, "misses", 0) + 1
+        self.log(f"   heard nothing after the wake word ({self.misses} in a row)")
+        if self.misses == 3:
+            self.emit("notice", text="I keep waking up without hearing anything. If you didn't say \"Hey Jarvis\", "
+                                     "it's background noise: raise wake_threshold in config.local.yaml "
+                                     "(try 0.5), or run: python -m agent.voice check wake")
+
+    def _frames_until_typed(self):
+        """The microphone, but it stops as soon as you type, so typing never waits on listening."""
+        for frame in self.mic.frames():
+            if not self.inbox.empty() or self.quitting.is_set() or self.asleep.is_set():
+                return
+            yield frame
+
     def _hear(self):
         from agent.voice.listen import record_utterance  # noqa: PLC0415
         if self.voice.get("beep"):
             self.voice["beep"]()
         self.mic.clear()
-        audio = record_utterance(self.mic.frames(), start_timeout=7.0)
+        audio = record_utterance(self._frames_until_typed(), start_timeout=7.0)
         return strip_wake_words(self.voice["stt"].transcribe(audio)) if audio is not None else ""
 
     def _speak(self, text):

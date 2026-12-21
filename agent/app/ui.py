@@ -247,8 +247,9 @@ class Bubbles(QWidget):
             old.deleteLater()
         label = QLabel(text if len(text) < 400 else text[:400] + "…")
         label.setWordWrap(True)
-        label.setMaximumWidth(look.BUBBLE_MAX_W)
         label.setFont(QFont(FONT, 10))
+        natural = label.fontMetrics().horizontalAdvance(max(label.text().splitlines() or [""], key=len)) + 30
+        label.setFixedWidth(min(look.BUBBLE_MAX_W, natural))   # a fixed width, or Qt squeezes wrapped text
         label.setStyleSheet(
             "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; }"
             % (("#4c8dff", "white") if mine else ("#ffffff", "#1f2328")))
@@ -311,11 +312,11 @@ CHAT_STYLE = """
 #close:hover { color: #1f2328; }
 QScrollArea { border: none; background: transparent; }
 #messages { background: transparent; }
-QLineEdit { border: 1px solid #d0d4da; border-radius: 18px; padding: 8px 14px; font: 10pt "Segoe UI";
+QLineEdit { border: 1px solid #d0d4da; border-radius: 16px; padding: 0 14px; min-height: 34px; font: 10pt "Segoe UI";
             background: white; }
 QLineEdit:focus { border-color: #4c8dff; }
-#send { border: none; border-radius: 18px; background: #4c8dff; color: white; font: 600 10pt "Segoe UI";
-        padding: 8px 14px; }
+#send { border: none; border-radius: 16px; background: #4c8dff; color: white; font: 600 10pt "Segoe UI";
+        padding: 0 16px; min-height: 36px; max-height: 36px; }
 #send:hover { background: #3b7bf0; }
 QPushButton[class="choice"] { border: 1px solid #c9d6f2; border-radius: 12px; background: white; color: #1f4fbf;
           padding: 6px 10px; font: 10pt "Segoe UI"; text-align: left; }
@@ -326,9 +327,11 @@ QPushButton[class="choice"]:disabled { color: #9aa0a6; border-color: #e3e6ea; }
 
 class ChatWindow(QWidget):
     def __init__(self, app):
-        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-                         | Qt.WindowType.Tool)
+        # a normal window, not a "tool" window: Windows reliably gives it the keyboard
+        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowTitle(persona.name(app.settings))
         self.app = app
+        self.last_small = None
         self.pending_ask = None      # a question waiting for a typed answer
         self.drag_from = None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -386,6 +389,7 @@ class ChatWindow(QWidget):
 
     # -- moving the window by its header
     def mousePressEvent(self, event):
+        self.take_keyboard()
         if event.button() == Qt.MouseButton.LeftButton and event.position().y() < 70:
             self.drag_from = event.globalPosition().toPoint() - self.pos()
 
@@ -401,26 +405,41 @@ class ChatWindow(QWidget):
             self.app.close_chat()
 
     # -- messages
-    def _add(self, widget, align):
-        self.messages.addWidget(widget, alignment=align)
+    def _add(self, widget, side):
+        """One row: the widget pushed left, right or centred by stretch (word-wrapped labels
+        added with an alignment flag get squeezed to a sliver, so no flags here)."""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        if side in ("right", "centre"):
+            row.addStretch(1)
+        row.addWidget(widget)
+        if side in ("left", "centre"):
+            row.addStretch(1)
+        self.messages.addLayout(row)
+        self.last_small = None
 
-    def add_message(self, text, mine):
+    def _label(self, text, max_width, padding, style):
         label = QLabel(text)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        label.setMaximumWidth(int(look.CHAT_W * 0.78))
-        label.setStyleSheet(
-            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; font: 10pt 'Segoe UI'; }"
-            % (("#4c8dff", "white") if mine else ("white", "#1f2328")))
-        self._add(label, Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
+        label.setStyleSheet(style)
+        natural = label.fontMetrics().horizontalAdvance(max(text.splitlines() or [""], key=len)) + padding
+        label.setFixedWidth(min(max_width, natural))       # short text: its own width; long: wraps
+        return label
+
+    def add_message(self, text, mine):
+        label = self._label(text, int(look.CHAT_W * 0.78), 30,
+                            "QLabel { background: %s; color: %s; border-radius: 14px; padding: 8px 12px; "
+                            "font: 10pt 'Segoe UI'; }" % (("#4c8dff", "white") if mine else ("white", "#1f2328")))
+        self._add(label, "right" if mine else "left")
         self._fade_in(label)
 
     def add_small(self, text, centre=False):
-        label = QLabel(text)
-        label.setWordWrap(True)
-        label.setMaximumWidth(int(look.CHAT_W * 0.9))
-        label.setStyleSheet("QLabel { color: #6b7280; font: 9pt 'Segoe UI'; }")
-        self._add(label, Qt.AlignmentFlag.AlignHCenter if centre else Qt.AlignmentFlag.AlignLeft)
+        if text == self.last_small:       # don't repeat the same note line after line
+            return
+        label = self._label(text, int(look.CHAT_W * 0.9), 6, "QLabel { color: #6b7280; font: 9pt 'Segoe UI'; }")
+        self._add(label, "centre" if centre else "left")
+        self.last_small = text
 
     def add_question(self, qid, kind, text, options):
         card = QFrame()
@@ -470,7 +489,7 @@ class ChatWindow(QWidget):
             col.addWidget(hint)
             self.pending_ask = qid
             self.input.setPlaceholderText("Your answer…")
-        self._add(card, Qt.AlignmentFlag.AlignLeft)
+        self._add(card, "left")
         self._fade_in(card)
 
     def _fade_in(self, widget):
@@ -494,6 +513,7 @@ class ChatWindow(QWidget):
             self.app.brain.answer(qid, text)
             return
         if text:
+            self.add_message(text, mine=True)      # shows at once, even while Shiro is busy
             self.app.brain.send_text(text)
 
     # -- opening and closing with a little zoom from the icon
@@ -515,6 +535,13 @@ class ChatWindow(QWidget):
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
             self.anim.addAnimation(anim)
         self.anim.start()
+        QTimer.singleShot(60, self.take_keyboard)
+        QTimer.singleShot(300, self.take_keyboard)
+
+    def take_keyboard(self):
+        self.raise_()
+        self.activateWindow()
+        self.input.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
 
     def close_to(self, icon_rect):
         end = QRect(icon_rect.center() - QPoint(40, 40), self.size() * 0.2)
@@ -620,6 +647,8 @@ class ShiroApp:
             self.icon.set_state(data["value"])
             self.chat.status.setText(look.STATE_WORDS.get(data["value"], data["value"]))
         elif name == "heard":
+            if data.get("source") == "chat":       # already shown when you pressed Enter
+                return
             self.chat.add_message(data["text"], mine=True)
             if not chat_open:
                 self.bubbles.add(data["text"], mine=True)

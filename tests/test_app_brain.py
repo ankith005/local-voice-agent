@@ -250,3 +250,30 @@ def test_missing_model_is_downloaded(monkeypatch):
     lines = []
     default_load_agent({"model": "qwen3.5:4b", "agent": {"vscode_state": "", "shortcut_folders": []}}, lines.append)
     assert pulled == ["qwen3.5:4b"] and lines[0].startswith("⬇ Downloading")
+
+
+def test_typing_interrupts_a_recording_after_a_false_wake(monkeypatch):
+    import agent.voice.listen as listen
+    def slow_record(frames, **kw):          # like the real one: reads frames until it gives up
+        for n, _ in enumerate(frames):
+            if n > 5000:
+                return None
+        return None                          # the frames stopped: someone typed
+    monkeypatch.setattr(listen, "record_utterance", slow_record)
+    voice = voice_parts([], wakes=1)
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: brain.state == "listening")
+    brain.send_text("hello")
+    assert wait_for(lambda: agent.heard == ["hello"], seconds=2)
+    brain.quit()
+
+
+def test_repeated_empty_wakes_suggest_a_higher_threshold(monkeypatch):
+    monkeypatch.setattr("agent.voice.listen.record_utterance", lambda frames, **kw: None)
+    voice = voice_parts([], wakes=3)
+    brain, rec, agent, _ = make(voice=voice)
+    brain.start()
+    assert wait_for(lambda: any("wake_threshold" in n["text"] for n in rec.names("notice")))
+    assert not any("didn't catch" in n["text"] for n in rec.names("notice"))     # no spam
+    brain.quit()

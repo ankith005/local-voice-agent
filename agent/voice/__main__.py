@@ -24,8 +24,8 @@ def voice_settings(settings):
         "wake_threshold": float(v.get("wake_threshold", 0.5)),
         "wake_vad": float(v.get("wake_vad", 0.5)),
         "stt_model": v.get("stt_model", "small.en"),
-        "voice": v.get("voice", "en_US-ryan-medium"),
-        "effect": v.get("voice_effect", "robot"),
+        "voice": v.get("voice", "en_US-hfc_male-medium"),
+        "effect": v.get("voice_effect", "none"),
         "voices_folder": ROOT / v.get("voices_folder", "models/voices"),
         "input_device": v.get("input_device"),
     }

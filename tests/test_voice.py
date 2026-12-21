@@ -102,3 +102,22 @@ def test_recommendation_prints_cleanly_with_float32_scores():
     scores = [np.float32(x) for x in (0.24, 0.97, 0.93, 0.81, 0.82, 0.80, 0.91, 0.38, 0.49)]  # the real run
     best = recommend_threshold(scores, np.float32(0.02))
     assert type(best) is float and str(best) == "0.33"
+
+
+def test_owner_voice_is_the_default_and_stays():
+    """The owner chose HFC with no effect. Nothing may change it back to a robot voice."""
+    import yaml
+    from agent.settings import ROOT
+    from agent.voice.__main__ import voice_settings
+    shared = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))["voice"]
+    assert shared["voice"] == "en_US-hfc_male-medium" and shared["voice_effect"] == "none"
+    v = voice_settings({})                      # no config at all
+    assert v["voice"] == "en_US-hfc_male-medium" and v["effect"] == "none"
+
+
+def test_made_up_phrases_from_silence_are_dropped():
+    from agent.voice.stt import clean_transcript
+    for junk in ("Thanks for watching!", " Thank you.", "you", "[Music]", "(silence)", "Please subscribe."):
+        assert clean_transcript(junk) == "", junk
+    assert clean_transcript("Thank you for opening Brave") == "Thank you for opening Brave"
+    assert clean_transcript("open android folder") == "open android folder"
