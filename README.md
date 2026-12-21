@@ -7,7 +7,8 @@ internet. When it thinks it needs the web, it tells you exactly what it wants to
 search and waits for your "yes".
 
 > **Status:** early development, built in the open, one phase at a time.
-> See the [roadmap](docs/ROADMAP.md). Current phase: **0 – pick the model.**
+> See the [roadmap](docs/ROADMAP.md). Current phase: **1 – text agent.**
+> New to agents? Start with [How it works](docs/HOW-IT-WORKS.md).
 
 ## Goals
 
@@ -53,11 +54,40 @@ The benchmark prints a table (accuracy, speed, memory, GPU fit) and saves a repo
 `config.yaml`. Add the phrases you actually say to `bench/commands.yaml` first: the
 best model is the one that understands *your* wording.
 
+## Using the agent (phase 1: typed commands)
+
+1. Copy `config.local.example.yaml` to `config.local.yaml` and list your own modes,
+   apps, games and sites. The agent only acts on what's listed there.
+2. Try it safely first, then for real:
+
+```powershell
+.venv\Scripts\python -m agent --dry-run    # shows what it would do
+.venv\Scripts\python -m agent              # does it
+```
+
+```
+you> start work
+   ✓ run_mode(mode='Work')
+agent> Starting Work mode.
+   (fast, 0.00s)
+you> whats the weather in bengaluru
+   I want to search the web for "weather bengaluru". OK? [y/N]
+```
+
+Something not listed yet? Just say it ("open obs", "add game minecraft"). The agent
+looks in your Start menu and Desktop shortcuts, or asks where it is (you can give a
+folder and it finds the program inside), then remembers it in `added.local.yaml`.
+
+Every action is logged in `logs/actions.jsonl`. To start Daily Launcher modes, see
+[docs/daily-launcher.md](docs/daily-launcher.md).
+
 ## Repo layout
 
 ```
-config.yaml          which model, which candidates, wake word, limits
-agent/tools.py       the tools the model can call (the same list the agent will use)
+config.yaml          shared settings: model, default sites, limits
+config.local.example.yaml   template for your own apps, games, modes (copy to config.local.yaml)
+agent/               the agent: loop (core.py), fast path, tools and actions, CLI (__main__.py)
+agent/tools.py       the tools the model can call (the same list the benchmark tests)
 bench/               model benchmark: commands.yaml, scoring, runner, results/
 scripts/             Windows setup and model download
 docs/                roadmap and design decisions

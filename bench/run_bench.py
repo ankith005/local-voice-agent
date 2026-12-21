@@ -12,7 +12,6 @@ import argparse
 import json
 import statistics
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -21,6 +20,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from agent.llm import LLM, extract_calls  # noqa: E402
+from agent.llm import get as _get  # noqa: E402
 from agent.tools import SYSTEM_PROMPT, TOOL_SCHEMAS  # noqa: E402
 from bench.scoring import score_case  # noqa: E402
 
@@ -32,58 +33,19 @@ def load_yaml(path):
         return yaml.safe_load(f)
 
 
-def _get(obj, key, default=None):
-    """Read a field from an Ollama response, whether it's an object or a dict."""
-    if obj is None:
-        return default
-    if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
-
-
-def extract_calls(message):
-    calls = []
-    for tc in _get(message, "tool_calls") or []:
-        fn = _get(tc, "function")
-        args = _get(fn, "arguments")
-        if isinstance(args, str):  # some models return arguments as a JSON string
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                pass
-        calls.append({"name": _get(fn, "name"), "arguments": dict(args) if hasattr(args, "keys") else args})
-    return calls
-
-
 class Asker:
-    """Sends one command to one model. Turns off 'thinking' where the model supports it,
-    because a voice assistant needs a quick answer, not a long reasoning trace."""
+    """Sends one command to one model, the same way the agent does (agent/llm.py)."""
 
     def __init__(self, client, model, llm_cfg):
-        self.client = client
-        self.model = model
-        self.options = {"num_ctx": llm_cfg.get("context_tokens", 4096), "temperature": llm_cfg.get("temperature", 0)}
-        self.think_off = True
+        self.llm = LLM(client, model, {**llm_cfg, "keep_alive": "10m"})
+
+    @property
+    def think_off(self):
+        return self.llm.think_off
 
     def ask(self, text):
-        kwargs = dict(
-            model=self.model,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}],
-            tools=TOOL_SCHEMAS,
-            options=self.options,
-            keep_alive="10m",
-        )
-        if self.think_off:
-            kwargs["think"] = False
-        start = time.perf_counter()
-        try:
-            resp = self.client.chat(**kwargs)
-        except Exception as e:  # model doesn't support the think switch: retry without it
-            if self.think_off and "think" in str(e).lower():
-                self.think_off = False
-                return self.ask(text)
-            raise
-        seconds = time.perf_counter() - start
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
+        resp, seconds = self.llm.chat(messages, TOOL_SCHEMAS)
         msg = _get(resp, "message")
         return {
             "calls": extract_calls(msg),
@@ -222,7 +184,7 @@ def main(argv=None, client=None, out_dir=None):
     (out / f"{stamp}.md").write_text(text, encoding="utf-8")
     (out / f"{stamp}.json").write_text(json.dumps(summaries, indent=2), encoding="utf-8")
     print("\n" + text)
-    print(f"Saved bench/results/{stamp}.md")
+    print(f"Saved {out / (stamp + '.md')}")
     return summaries, lightest
 
 
