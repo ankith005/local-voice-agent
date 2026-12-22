@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent import guardrails, privacy, security
+from agent.redact import redact
 from agent.actions import DryRunSystem, Tools
 from agent.core import Agent
 
@@ -179,10 +180,10 @@ def test_secrets_are_hidden():
     key = "sk-ant-" + "x" * 40
     for said, hidden in (("my password is hunter22", "hunter22"), (f"use {key}", key),
                          ("card 4111 1111 1111 1111", "4111 1111"), ("the pin is 4719", "4719")):
-        assert hidden not in security.redact(said), said
+        assert hidden not in redact(said), said
     for kept in ("open P:/Android/loadkom/webApp/ui-console", "run npm start in P:/app",
                  "18:09:14 wake word heard (score 0.97)", "Created the folder test in P:\\"):
-        assert security.redact(kept) == kept
+        assert redact(kept) == kept
 
 
 def test_every_log_hides_them(tmp_path):

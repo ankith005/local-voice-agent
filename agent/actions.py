@@ -504,14 +504,15 @@ class Tools:
         return result
 
     def _log(self, name, args, result):
-        from agent import privacy, security  # noqa: PLC0415
+        from agent import privacy  # noqa: PLC0415
+        from agent.redact import redact  # noqa: PLC0415
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         if getattr(self, "_log_day", None) != datetime.now().date():
             privacy.rotate(self.log_path)
             self._log_day = datetime.now().date()
         entry = {"time": datetime.now().isoformat(timespec="seconds"), "tool": name,
-                 "args": json.loads(security.redact(json.dumps(args, ensure_ascii=False))) if args else args,
-                 "ok": result.ok, "result": security.redact(result.text), "dry_run": self.system.dry_run}
+                 "args": json.loads(redact(json.dumps(args, ensure_ascii=False))) if args else args,
+                 "ok": result.ok, "result": redact(result.text), "dry_run": self.system.dry_run}
         for key in ("source", "problems"):            # web search: who answered, why others didn't
             if isinstance(result.data, dict) and result.data.get(key):
                 entry[key] = result.data[key]

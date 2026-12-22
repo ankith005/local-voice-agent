@@ -52,13 +52,14 @@ class Log:
         self.day = None
 
     def __call__(self, line):
-        from agent import privacy, security  # noqa: PLC0415
+        from agent import privacy  # noqa: PLC0415
+        from agent.redact import redact  # noqa: PLC0415
         now = datetime.now()
         if self.day != now.date():                       # a new day: yesterday's log gets its own file
             privacy.rotate(self.path)
             self.day = now.date()
         stamp = now.strftime("%H:%M:%S")
-        line = security.redact(line)                     # passwords, keys, card numbers: hidden
+        line = redact(line)                     # passwords, keys, card numbers: hidden
         with open(self.path, "a", encoding="utf-8") as f:
             for part in str(line).splitlines() or [""]:
                 f.write(f"{stamp} {part}\n")

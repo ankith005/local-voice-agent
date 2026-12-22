@@ -23,8 +23,6 @@ from pathlib import Path
 
 import yaml
 
-from agent.redact import redact  # noqa: F401 (security.redact: used by actions, tray and the tests)
-
 ROOT = Path(__file__).resolve().parent.parent
 PIN_FILE = "security.local.yaml"
 ITERATIONS = 200_000

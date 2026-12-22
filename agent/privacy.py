@@ -3,7 +3,7 @@
 - Each day's logs go to their own files (jarvis-2026-12-22.log, actions-2026-12-22.jsonl);
   files older than `privacy: keep_logs_days` (14 by default) are deleted when Jarvis starts.
 - Anything that looks like a password, key, token or card number is hidden before it's written
-  (security.redact), in every log, the audit log included.
+  (agent/redact.py), in every log, the audit log included.
 - "Clear my history" deletes what you said and what Jarvis did (jarvis*.log, actions*.jsonl) and
   his short memory of the conversation. The safety audit log (audit.jsonl) stays: it's there to
   show if anything was ever done behind your back, and its entries are already redacted.
