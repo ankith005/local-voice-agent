@@ -41,13 +41,19 @@ def test_model_picks_two_tools(settings, tmp_path):
         settings, tmp_path,
         ("", [tool_call("run_mode", mode="Work"), tool_call("open_website", site="claude.ai")]),
     )
-    reply = agent.handle("start work and open claude dot ai")
+    reply = agent.handle("start work plus claude dot ai")          # not split: the model picks both
     assert reply.route == "model"
     assert [a[0] for a in reply.actions] == ["run_mode", "open_website"]
     assert reply.text == "Starting Work. Opening claude."
     assert len(client.sent) == 1                      # action tools: no second model call
     prompt = client.sent[0]["messages"][0]["content"]
     assert "Games you can use: counter strike 2, valorant." in prompt
+
+
+def test_two_commands_joined_by_and_run_one_after_the_other(settings, tmp_path):
+    agent, client, system = make_agent(settings, tmp_path)
+    reply = agent.handle("start work and open claude dot ai")
+    assert [a[0] for a in reply.actions] == ["run_mode", "open_website"] and client.sent == []   # no model needed
 
 
 def test_small_talk_is_answered_without_actions(settings, tmp_path):

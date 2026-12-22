@@ -21,7 +21,22 @@ Their words come from speech recognition, so expect missing punctuation and smal
   finds it. "search X" means the web unless they say folder, file or drive.
 - "Run this", "run the project", "start it": run_project (not run_mode). "Open a
   terminal here": open_terminal. run_mode is only for named setups like "start work".
-- If they ask for two things, call both tools."""
+- "Search songs on YouTube", "open YouTube and search for X": open_website with search.
+  "Search X using/with/on Google" (or "do the same search on Google"): open_website with site
+  google and the search, so it opens in the browser.
+  "Play X", "play X on YouTube", "open YouTube and play X": play_video.
+- "Close", "quit", "exit", "shut" an app or game: close_app. Never open or launch
+  anything when they ask to close it.
+- If they ask for two things, call both tools.
+- Routines are the user's own named lists of commands. "Make a routine called X" (or
+  "create a morning routine that opens YouTube and sets a timer"): create_routine, with the
+  steps they listed as short commands. Saying a routine's name, or "start X routine": run_routine.
+- To create or delete folders use create_folder / delete_folder, never terminal commands. You
+  can't type into a terminal that is already open; say so instead of opening another one.
+- You can open pages and search sites, but you can't click, buy, add to cart, log in or type
+  inside websites or apps. If asked, say so in one sentence and offer the search instead.
+- Your answers are spoken aloud. Talk like a person: one to three short sentences, no
+  lists, no headings, no bold or other markdown, no emojis."""
 
 
 def _tool(name, description, properties, required):
@@ -68,9 +83,32 @@ TOOL_SCHEMAS = [
         ["app"],
     ),
     _tool(
+        "close_tabs",
+        "Close browser tabs showing a site ('close the YouTube tabs in Chrome'), or all tabs except "
+        "some ('close all tabs except YouTube'). Not for closing apps.",
+        {"site": _str("The site whose tabs to close, e.g. 'youtube'; empty with keep"),
+         "browser": _str("chrome, edge, brave or firefox, if they said one"),
+         "keep": _str("With 'except': the site to keep, e.g. 'youtube'")},
+        [],
+    ),
+    _tool(
+        "play_video",
+        "Play a song or video on YouTube (the top result). For 'play X', 'play X on YouTube'.",
+        {"query": _str("What to play, e.g. 'kesariya song'")},
+        ["query"],
+    ),
+    _tool(
+        "close_app",
+        "Close an open app or game window (asks the user first). For 'close', 'quit', 'exit'.",
+        {"app": _str("App or game name, e.g. 'Endless Space 2', 'Spotify'")},
+        ["app"],
+    ),
+    _tool(
         "open_website",
-        "Open a website in the browser.",
-        {"site": _str("Site name or URL, e.g. 'github' or 'https://claude.ai'")},
+        "Open a website in the browser, or search inside it (YouTube, Google, GitHub, "
+        "Wikipedia, Spotify, Amazon) when the user says what to search for.",
+        {"site": _str("Site name or URL, e.g. 'github' or 'https://claude.ai'"),
+         "search": _str("Only if they want to search the site: what to search for, e.g. 'songs'")},
         ["site"],
     ),
     _tool(
@@ -82,6 +120,26 @@ TOOL_SCHEMAS = [
          "inside": _str("Only when the user says 'in that/it/here' or names a parent: "
                         "'that', or the parent folder's name")},
         ["path"],
+    ),
+    _tool(
+        "open_folder_in",
+        "Open a folder directly in VS Code, File Explorer or a terminal. 'The same folder', "
+        "'that folder', 'it' mean the folder used last.",
+        {"path": _str("Folder name or path, or 'this' for the folder used last"),
+         "app": {"type": "string", "enum": ["vscode", "explorer", "terminal"], "description": "Where to open it"}},
+        ["path", "app"],
+    ),
+    _tool(
+        "create_folder",
+        "Create a new folder, inside the folder the user is in (or a named one).",
+        {"name": _str("The new folder's name"), "inside": _str("Where, if they said; empty for the current folder")},
+        ["name"],
+    ),
+    _tool(
+        "delete_folder",
+        "Delete a folder (moves it to the Recycle Bin, after asking). Never use a terminal command to delete.",
+        {"name": _str("The folder's name"), "inside": _str("Where it is, if they said; empty for the current folder")},
+        ["name"],
     ),
     _tool(
         "list_folder",
@@ -126,17 +184,112 @@ TOOL_SCHEMAS = [
         "the agent will look for it and ask.",
         {
             "kind": {"type": "string", "enum": ["app", "game", "site"], "description": "What it is"},
-            "name": _str("What the user calls it, e.g. 'minecraft'"),
+            "name": _str("What the user calls it, e.g. 'minecraft'. Empty if they didn't say: the agent asks"),
             "location": _str("Path, folder or link, only if the user said one"),
+        },
+        ["kind"],
+    ),
+    _tool(
+        "remove_item",
+        "Forget an app, game or website that was added before. For 'remove/delete/forget app X'.",
+        {
+            "kind": {"type": "string", "enum": ["app", "game", "site"], "description": "What it is"},
+            "name": _str("Its name, e.g. 'work teams'"),
         },
         ["kind", "name"],
     ),
+    _tool("get_time", "The current time and date. Use for 'what time is it', 'what's the date'.", {}, []),
+    _tool("cancel_timer", "Stop the running timer(s). For 'stop the timer', 'cancel my timer'.", {}, []),
+    _tool("who_made_you", "Who built the assistant and what it runs on. For 'who created you'.", {}, []),
     _tool(
         "get_weather",
         "Current weather and today's forecast for a place, from the internet. The user "
         "must approve it.",
         {"place": _str("City or place, e.g. 'Hyderabad'")},
         ["place"],
+    ),
+    _tool(
+        "introduce",
+        "Say who you are (your name and where it comes from). Use for 'who are you', "
+        "'what's your name', 'introduce yourself'.",
+        {},
+        [],
+    ),
+    _tool(
+        "create_routine",
+        "Create a routine: a named list of commands that runs when the user says its name. "
+        "If they listed the steps, give each one as a short command, e.g. 'open YouTube', "
+        "'set a timer for 25 minutes', 'wait 5 seconds'. Otherwise leave steps out and the agent asks.",
+        {"name": _str("Routine name, e.g. 'morning'"),
+         "steps": {"type": "array", "items": {"type": "string"}, "description": "The commands, in order"}},
+        ["name"],
+    ),
+    _tool(
+        "run_routine",
+        "Run one of the user's routines by name, e.g. 'start my morning routine', or just 'morning'.",
+        {"name": _str("Routine name")},
+        ["name"],
+    ),
+    _tool(
+        "add_to_routine",
+        "Add steps (commands) to the end of an existing routine.",
+        {"name": _str("Routine name"),
+         "steps": {"type": "array", "items": {"type": "string"}, "description": "Commands to add"}},
+        ["name"],
+    ),
+    _tool("list_routines", "List the user's routines.", {}, []),
+    _tool("open_routines", "Open the routine window (a map of the steps, to make or edit routines by hand). "
+          "Use for 'start routine', 'new routine', 'edit my morning routine'.",
+          {"name": _str("Routine to show, if they named one")}, []),
+    _tool("show_routine", "Say the steps of one routine.", {"name": _str("Routine name")}, ["name"]),
+    _tool("delete_routine", "Delete one of the user's routines (asks first).", {"name": _str("Routine name")}, ["name"]),
+    _tool(
+        "set_user_name",
+        "Remember what to call the USER (not you), e.g. 'call me Ankit', 'my name is Ankit'.",
+        {"name": _str("The user's name")},
+        ["name"],
+    ),
+    _tool(
+        "user_name",
+        "Say the user's name. Use for 'what's my name', 'who am I'.",
+        {},
+        [],
+    ),
+    _tool(
+        "open_link",
+        "Open a link for an app, like steam://rungameid/730 or spotify: (web links: open_website).",
+        {"target": _str("The link")},
+        ["target"],
+    ),
+    _tool(
+        "import_daily_launcher",
+        "Bring the user's Daily Launcher modes (its config.json) in as routines.",
+        {"path": _str("Daily Launcher folder, if they said it")},
+        [],
+    ),
+    _tool(
+        "help",
+        "Say what you can do. Use for 'what can you do', 'help', 'what can I ask you'.",
+        {},
+        [],
+    ),
+    _tool(
+        "open_file",
+        "Open a file by its full path (a document, picture, script…) with its usual program.",
+        {"path": _str("Full path, e.g. P:\\Notes\\plan.docx")},
+        ["path"],
+    ),
+    _tool(
+        "empty_recycle_bin",
+        "Empty (clear) the Windows Recycle Bin. Asks first. Use this, never a terminal command.",
+        {},
+        [],
+    ),
+    _tool(
+        "rename",
+        "Change your own name when the user asks, e.g. 'call yourself Max'.",
+        {"name": _str("The new name")},
+        ["name"],
     ),
     _tool(
         "set_timer",
@@ -147,3 +300,11 @@ TOOL_SCHEMAS = [
 ]
 
 TOOL_NAMES = [t["function"]["name"] for t in TOOL_SCHEMAS]
+
+
+# Handled by the fast path (exact phrases) or already in the model's prompt (the time, your
+# name, who made him), so the model doesn't need them. Every tool description costs room in
+# the model's context on every request; keeping these out keeps it well inside.
+FAST_ONLY = {"get_time", "who_made_you", "user_name", "cancel_timer", "list_routines", "show_routine",
+             "delete_routine", "open_routines", "import_daily_launcher", "empty_recycle_bin", "open_link"}
+MODEL_TOOLS = [t for t in TOOL_SCHEMAS if t["function"]["name"] not in FAST_ONLY]

@@ -120,7 +120,7 @@ def find_folders(name, roots, max_depth=4, limit=6, min_score=0.85):
             if len(Path(current).parts) - base >= max_depth:
                 dirs[:] = []
             for d in dirs:
-                score = similarity(name, d)
+                score = similarity(name, d, by_sound=True)
                 if score >= min_score:
                     found.append((score, Path(current) / d))
     found.sort(key=lambda f: (-f[0], len(str(f[1]))))

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from agent.llm import LLM, extract_calls  # noqa: E402
 from agent.llm import get as _get  # noqa: E402
-from agent.tools import SYSTEM_PROMPT, TOOL_SCHEMAS  # noqa: E402
+from agent.tools import MODEL_TOOLS, SYSTEM_PROMPT  # noqa: E402
 from bench.scoring import score_case  # noqa: E402
 
 GB = 1024 ** 3
@@ -45,7 +45,7 @@ class Asker:
 
     def ask(self, text):
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
-        resp, seconds = self.llm.chat(messages, TOOL_SCHEMAS)
+        resp, seconds = self.llm.chat(messages, MODEL_TOOLS)
         msg = _get(resp, "message")
         return {
             "calls": extract_calls(msg),

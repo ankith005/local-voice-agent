@@ -28,7 +28,19 @@ def squash(text):
     return re.sub(r"[^a-z0-9]", "", str(text).lower())
 
 
-def similarity(a, b):
+def sounds(text):
+    """A rough 'how it sounds' key, so speech-recognition spellings still match:
+    'loadcamp' and 'loadkom' -> 'ldkmp' / 'ldkm'. Keeps the first letter, drops later vowels."""
+    t = squash(text)
+    for a, b in (("ph", "f"), ("ck", "k"), ("c", "k"), ("q", "k"), ("z", "s"), ("x", "ks"), ("w", "v")):
+        t = t.replace(a, b)
+    t = t[:1] + re.sub(r"[aeiouy]", "", t[1:])
+    return re.sub(r"(.)\1+", r"\1", t)
+
+
+def similarity(a, b, by_sound=False):
+    """0..1. `by_sound` also compares how the names sound (for folder names heard by speech
+    recognition: 'loadcamp' ~ 'loadkom'); off for apps, where 'brave' must not match 'bravo'."""
     a, b = squash(a), squash(b)
     if not a or not b:
         return 0.0
@@ -37,7 +49,11 @@ def similarity(a, b):
     short, long_ = sorted((a, b), key=len)
     if short in long_ and len(short) >= 3 and len(short) >= len(long_) / 2:
         return 0.85  # "counter strike" ~ "counter strike 2", but not "rc" ~ "search backend"
-    return difflib.SequenceMatcher(None, a, b).ratio()
+    spelled = difflib.SequenceMatcher(None, a, b).ratio()
+    if by_sound and len(a) >= 5 and len(b) >= 5:   # long enough to judge by sound
+        heard = difflib.SequenceMatcher(None, sounds(a), sounds(b)).ratio()
+        return max(spelled, 0.9 * heard)
+    return spelled
 
 
 # ---------------------------------------------------------------- shortcuts
@@ -73,7 +89,8 @@ def find_shortcuts(name, folders, limit=5):
 # ---------------------------------------------------------------- spoken folders
 
 LEADING_WORDS = re.compile(
-    r"^(?:(?:please|search|look|find|check|try|it'?s|it\s+is|its|is|in|inside|into|on|under|at|from|my|the|folder)\s+)+",
+    r"^(?:(?:please|search|look|find|check|try|it'?s|it\s+is|its|is|in|inside|into|on|under|at|from|my|the|folder|"
+    r"go|with|use|let'?s|lets|maybe|ok|okay|yes|yeah|um|uh|so|and|just)[\s,]+)+",
     re.I)
 
 
@@ -97,8 +114,9 @@ def clean_location(text):
     """'search in P:' -> 'P:\\', 'it's in P drive' -> 'P:\\', '"C:\\Games"' -> 'C:\\Games'.
     A bare 'P:' would mean "the current folder on drive P" to Windows, so drives get a backslash."""
     text = str(text).strip().strip('"').strip("'").strip()
+    text = re.sub(r"[\s.!?,;]+$", "", text)                    # "Go with P." -> "Go with P"
     text = LEADING_WORDS.sub("", text).strip().strip('"').strip("'")
-    m = re.fullmatch(r"([a-zA-Z])\s*:?\s*(?:drive)?\s*[\\/]?", text)  # "P:", "P drive", "P: drive"
+    m = re.fullmatch(r"([a-zA-Z])[\s:-]*(?:driv(?:e|en|es)?)?\s*[\\/]?", text, re.I)  # "P:", "P drive", "p-drive", "pdriven"
     if m:
         return f"{m.group(1).upper()}:\\"
     return text  # a path, or a spoken path like "p drive personal project" (see spoken_folder)

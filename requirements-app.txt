@@ -1,0 +1,2 @@
+# The desktop app (python -m agent.app). The installer adds this for you.
+PySide6-Essentials>=6.6   # Qt: the floating face, bubbles and chat window

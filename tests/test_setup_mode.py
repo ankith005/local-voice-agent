@@ -113,7 +113,7 @@ def test_refusing_the_folder_reads_only_the_named_files(settings, tmp_path):
     tools, system = make(settings, tmp_path, script)
     result = tools.call("setup_mode", {"name": "study"})
     assert result.text.startswith("Saved your Study setup with app.")
-    assert script.questions[1].startswith(f"May I look inside {app}?")   # typing the path isn't enough
+    assert script.questions[1].startswith(f"It stays on this PC. May I look inside {app},")   # typing the path isn't enough
     assert "Which files or folders inside" in script.questions[2]
     assert not any("git" in str(q).lower() for q in script.questions[3:])   # .git wasn't allowed: no git question
 
@@ -181,7 +181,7 @@ def test_searches_inside_recent_vscode_folders(settings, tmp_path):
     tools.inform = notes.append
     assert tools.call("setup_mode", {"name": "work"}).text.startswith("Saved your Work setup with ui-console.")
     assert notes == ["'ui-console' isn't one of the 1 folders you opened recently in VS Code."]
-    assert script.questions[2] == "May I search inside those 1 recent folders for 'ui-console'? Nothing leaves this PC."
+    assert script.questions[2] == "It stays on this PC. May I search inside those 1 recent folders for 'ui-console'?"
     assert script.questions[3] == f"Found {app}. Is that it?"
 
 
@@ -195,7 +195,7 @@ def test_natural_answer_for_where_to_search(settings, tmp_path):
     tools, _ = make(settings, tmp_path, script)
     assert tools.call("setup_mode", {"name": "work"}).text.startswith("Saved your Work setup with ui-console.")
     assert not script.answers                                         # every answer used, none left over
-    assert script.questions[2].startswith(f"May I look inside {tmp_path / 'code'}?")
+    assert script.questions[2].startswith(f"It stays on this PC. May I look inside {tmp_path / 'code'},")
     assert tools.settings["modes"]["Work"]["steps"][0]["command"] == "npm run dev"
 
 

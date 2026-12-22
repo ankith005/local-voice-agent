@@ -65,7 +65,8 @@ class Permissions:
         """True if the agent may read `path` (asks if not yet allowed)."""
         if self.is_allowed(path):
             return True
-        if self.confirm(f"May I look inside {path}? ({purpose}) Nothing leaves this PC."):
+        # the question comes last, so it sounds like a question when spoken
+        if self.confirm(f"It stays on this PC. May I look inside {path}, {purpose}?"):
             self.grant(path)
             return True
         return False

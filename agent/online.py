@@ -9,6 +9,10 @@ import re
 import urllib.parse
 
 SEARCH_URL = "https://html.duckduckgo.com/html/?q={query}"
+BING_RSS_URL = "https://www.bing.com/search?format=rss&setlang=en&q={query}"
+NEWS_RSS_URL = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+# clearly news ("latest news", "headlines"), not just "latest" ("latest node version")
+NEWS_WORDS = re.compile(r"\b(?:news|headlines?|breaking|what'?s happening|latest updates?|current affairs)\b", re.I)
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search?name={place}&count=1&language=en&format=json"
 FORECAST_URL = (
     "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
@@ -53,11 +57,73 @@ def parse_search(page, limit=5):
     return results
 
 
+# ---------------------------------------------------------------- RSS sources (made for programs)
+
+def _rss_items(text):
+    """<item> blocks of an RSS feed -> [{tag: text}] (regex, so no XML entity tricks apply)."""
+    items = []
+    for block in re.findall(r"<item\b.*?>(.*?)</item>", text, re.S | re.I):
+        item = {}
+        for tag in ("title", "link", "description", "pubDate", "source"):
+            m = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", block, re.S | re.I)
+            if m:
+                value = re.sub(r"^<!\[CDATA\[(.*)\]\]>$", r"\1", m.group(1).strip(), flags=re.S)
+                item[tag] = _text(html.unescape(value))
+        items.append(item)
+    return items
+
+
+def parse_bing_rss(text, limit=5):
+    """Bing's results as RSS -> [{"title", "url", "snippet"}]."""
+    return [{"title": i.get("title", ""), "url": i.get("link", ""), "snippet": i.get("description", "")}
+            for i in _rss_items(text) if i.get("title") and i.get("link")][:limit]
+
+
+def parse_news_rss(text, limit=6):
+    """Google News RSS -> results whose snippet says who reported it and when."""
+    results = []
+    for i in _rss_items(text):
+        if not i.get("title"):
+            continue
+        source = i.get("source", "")
+        title = i["title"]
+        if source and title.endswith(f" - {source}"):
+            title = title[: -len(source) - 3]
+        when = re.sub(r"\s+\d{2}:\d{2}:\d{2}.*$", "", i.get("pubDate", ""))       # "Mon, 21 Dec 2026"
+        results.append({"title": title, "url": i.get("link", ""),
+                        "snippet": ", ".join(x for x in (source, when) if x), "site": source})
+        if len(results) == limit:
+            break
+    return results
+
+
+STOP = {"the", "and", "for", "with", "what", "which", "who", "how", "when", "where", "latest", "recent", "new",
+        "best", "top", "list", "of", "in", "on", "is", "are", "a", "an", "to", "me", "about", "from"}
+
+
+def relevant(query, results):
+    """Results that mention at least one real word of the search (a feed sometimes answers
+    with general headlines instead)."""
+    words = {w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) >= 3 and w not in STOP}
+    if not words:
+        return results
+    return [r for r in results if words & set(re.findall(r"[a-z0-9]+", f"{r['title']} {r['snippet']}".lower()))]
+
+
+def search_plan(query):
+    """Where to look, in order: [(name, url, parser)]. News questions go to Google News first."""
+    q = urllib.parse.quote_plus(query)
+    bing = ("Bing", BING_RSS_URL.format(query=q), parse_bing_rss)
+    ddg = ("DuckDuckGo", SEARCH_URL.format(query=q), parse_search)
+    news = ("Google News", NEWS_RSS_URL.format(query=q), parse_news_rss)
+    return [news, bing, ddg] if NEWS_WORDS.search(query) else [bing, ddg, news]
+
+
 def format_search(query, results):
     lines = [f'Web results for "{query}". Answer the user from these in one or two sentences '
              "and say which site the answer comes from:"]
     for r in results:
-        site = urllib.parse.urlparse(r["url"]).netloc.removeprefix("www.")
+        site = r.get("site") or urllib.parse.urlparse(r["url"]).netloc.removeprefix("www.")
         lines.append(f"- {r['title']} ({site}): {r['snippet']}")
     return "\n".join(lines)
 
@@ -95,3 +161,25 @@ def format_weather(place_name, text):
         "Source: open-meteo.com. Answer the user in one or two short sentences.",
     ]
     return " ".join(parts)
+
+
+# ---------------------------------------------------------------- YouTube: play the top result
+
+YOUTUBE_SEARCH = "https://www.youtube.com/results?search_query={query}"
+
+
+def youtube_search_url(query):
+    return YOUTUBE_SEARCH.format(query=urllib.parse.quote_plus(query))
+
+
+def first_video(page):
+    """YouTube's results page -> (video_id, title) of the first real video, or None.
+    The page embeds its results as JSON; ads and shorts are separate kinds, so the first
+    "videoRenderer" is the top result."""
+    m = re.search(r'"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"',
+                  page, re.S)
+    if m:
+        title = json.loads(f'"{m.group(2)}"')
+        return m.group(1), title
+    m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', page)
+    return (m.group(1), None) if m else None
