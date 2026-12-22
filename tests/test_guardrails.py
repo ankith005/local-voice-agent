@@ -271,7 +271,7 @@ def test_the_audit_log_records_and_detects_editing(tmp_path):
     ok, message = guardrails.verify(log)
     assert not ok and "changed" in message
     # or deletes it
-    log.write_text(lines[0] + "\n" if False else "\n".join([json.dumps(entries[1])]) + "\n", encoding="utf-8")
+    log.write_text(json.dumps(entries[1]) + "\n", encoding="utf-8")
     assert not guardrails.verify(log)[0]
 
 

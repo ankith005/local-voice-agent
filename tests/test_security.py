@@ -1,7 +1,6 @@
 """Security beyond the guardrails: genuine downloads, locked dependencies, who can confirm risky
 actions, privacy in the logs, local text, Ollama's door, and the CI checks."""
 import hashlib
-import json
 import re
 import socket
 import zipfile

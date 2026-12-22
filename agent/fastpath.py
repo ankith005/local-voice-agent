@@ -7,7 +7,7 @@ import re
 
 from pathlib import Path
 
-from agent.actions import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
+from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
 from agent.discover import clean_location
 
 MODE_FILLER = {"start", "begin", "switch", "to", "go", "into", "activate", "enable", "open",

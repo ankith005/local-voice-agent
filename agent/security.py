@@ -107,12 +107,12 @@ def _lan_addresses():
             s.connect(("192.0.2.1", 9))
             found.add(s.getsockname()[0])
     except OSError:
-        pass
+        pass                    # no network: no LAN address from this route
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             found.add(info[4][0])
     except OSError:
-        pass
+        pass                    # the PC's name doesn't resolve: use what we found above
     return [a for a in found if not ipaddress.ip_address(a).is_loopback]
 
 

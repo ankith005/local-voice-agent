@@ -30,7 +30,7 @@ from agent.permissions import Permissions
 from agent.understand import Cancelled
 
 URI = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)  # https:, steam:, spotify: (not C:)
-FILLER = {"the", "a", "an", "app", "application", "game", "website", "site", "my", "please"}
+from agent.names import FILLER, SPECIAL_FOLDERS, WEB_ADDRESS, normalize  # noqa: F401 (used here and by others)
 
 
 # ---------------------------------------------------------------- the system door
@@ -330,14 +330,6 @@ class DryRunSystem(System):
 # ---------------------------------------------------------------- finding names
 
 
-def normalize(text):
-    text = str(text).lower().replace(" dot ", ".")
-    text = re.sub(r"[^a-z0-9.:/ ]+", " ", text)
-    text = re.sub(r"\.(?![a-z0-9])|(?<![a-z0-9])\.", " ", text)  # keep dots only inside words (claude.ai)
-    words = [w for w in text.split() if w not in FILLER]
-    return " ".join(words)
-
-
 def lookup(name, table):
     """The key in `table` that best matches a spoken name, or None.
     Exact first, then one containing the other ("counter strike" ~ "counter strike 2"),
@@ -384,13 +376,10 @@ class Result:
 
 
 BROWSE = re.compile(r"^\s*(?:browse|list|show)\b|\b(?:list|browse|show)\b.*\b(?:folders?|directories|drive)\b", re.I)
-SPECIAL_FOLDERS = {"downloads": "Downloads", "documents": "Documents", "docs": "Documents", "desktop": "Desktop",
-                   "pictures": "Pictures", "photos": "Pictures", "videos": "Videos", "music": "Music"}
 KINDS = {"app": "apps", "game": "games", "site": "sites"}
 KIND_WORDS = {"app": "app", "apps": "app", "application": "app", "program": "app", "software": "app",
               "game": "game", "games": "game", "site": "site", "sites": "site", "website": "site", "web": "site"}
 VERB = {"app": "Opening", "game": "Launching", "site": "Opening"}
-WEB_ADDRESS = re.compile(r"(https?://)?[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?")
 WEB_ENDINGS = {"com", "in", "org", "net", "io", "ai", "co", "tv", "app", "dev", "me", "live", "gg", "edu", "gov",
                "uk", "us", "xyz", "info", "so", "to", "fm", "ly", "site", "store", "online", "tech", "cloud"}
 

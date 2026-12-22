@@ -40,7 +40,7 @@ def rotate(path):
     try:
         path.rename(target)
     except OSError:
-        pass
+        pass                    # in use by another process: keep writing to today's file, rotate next time
 
 
 def prune(folder, days=KEEP_DAYS, now=None):
@@ -55,7 +55,7 @@ def prune(folder, days=KEEP_DAYS, now=None):
                     f.unlink()
                     removed += 1
             except OSError:
-                pass
+                pass            # in use or already gone: try again next start
     return removed
 
 
@@ -73,7 +73,7 @@ def clear_history(folder):
                     f.write_text("", encoding="utf-8")
                     removed += 1
                 except OSError:
-                    pass
+                    pass        # locked and can't be emptied: leave this one, clear the rest
     stamp = datetime.now().strftime("%H:%M:%S")
     with (folder / "jarvis.log").open("a", encoding="utf-8") as log:
         log.write(f"{stamp} (history cleared)\n")

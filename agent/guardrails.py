@@ -394,7 +394,7 @@ class AuditLog:
                         try:
                             self._last = json.loads(line)["hash"]
                         except (ValueError, KeyError):
-                            pass
+                            pass        # a broken last line: start a new chain; verify() reports the break
                         break
         return self._last
 
