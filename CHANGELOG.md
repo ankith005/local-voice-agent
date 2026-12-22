@@ -36,6 +36,24 @@ private, and you can check that what you downloaded is genuine. See SECURITY.md.
 - **Checks on every change**: guardrail seal and secret scan in CI on Windows and Linux, a
   security checklist in pull requests, `python -m agent.security check`.
 
+### Fixed
+- **Protected places on Windows**: the Temp folder is still treated as Temp when Windows gives it
+  by its short name (`C:\Users\RUNNER~1\...`) and the files in it by the full name. Before, things
+  in Temp could be refused as AppData. The rest of AppData is as protected as before.
+- **Seal check with Windows line endings**: the test now works whether git checked the file out
+  with Unix or Windows line endings.
+- **Tests with the lock file**: the "install missing packages" test covers both cases, with and
+  without `requirements.lock`.
+
+### Changed
+- **No import loops** (found by CodeQL): `normalize` and `lookup` moved to `agent/names.py`, and
+  hiding secrets moved to `agent/redact.py`. The modules no longer import each other in a circle.
+- **Code-scanning tidy-ups**: every deliberately empty `except` says why, unused imports removed,
+  and a test with an always-false condition simplified.
+- **CI**: Windows installs from `requirements.lock`, checked by hash, exactly as people get it.
+  Linux and the release build install the core packages for the tests, since the lock is
+  resolved for Windows.
+
 ## v1.0.0 – Jarvis: voice, the desktop app and routines (2026-12-22)
 
 A big step from the text-only v0.1.0, so a new major version: Jarvis hears you, talks back,
