@@ -30,7 +30,7 @@ from agent.permissions import Permissions
 from agent.understand import Cancelled
 
 URI = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)  # https:, steam:, spotify: (not C:)
-from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
+from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, lookup, normalize
 
 
 # ---------------------------------------------------------------- the system door
@@ -328,24 +328,6 @@ class DryRunSystem(System):
 
 
 # ---------------------------------------------------------------- finding names
-
-
-def lookup(name, table):
-    """The key in `table` that best matches a spoken name, or None.
-    Exact first, then one containing the other ("counter strike" ~ "counter strike 2"),
-    then a close spelling ("spotfy" ~ "spotify")."""
-    wanted = normalize(name)
-    if not wanted:
-        return None
-    keys = {normalize(k): k for k in table}
-    if wanted in keys:
-        return keys[wanted]
-    if len(wanted) >= 3:
-        for norm_key, key in keys.items():
-            if wanted in norm_key or (len(norm_key) >= 3 and norm_key in wanted):
-                return key
-    close = difflib.get_close_matches(wanted, list(keys), n=1, cutoff=0.75)
-    return keys[close[0]] if close else None
 
 
 def explain(error, target):

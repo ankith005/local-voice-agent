@@ -169,8 +169,8 @@ VERBS = {"open": "Open", "launch": "Start", "start": "Start", "run": "Run", "clo
 def describe(step, settings):
     """(meaning, warning). The meaning says what Jarvis will do; the warning (or None)
     says what he'll need to ask, or how to make the step clearer."""
-    from agent import fastpath  # noqa: PLC0415 (fastpath imports actions, which imports this)
-    from agent.actions import lookup  # noqa: PLC0415
+    from agent import fastpath  # noqa: PLC0415 (only needed here)
+    from agent.names import lookup  # noqa: PLC0415
     text = " ".join(str(step or "").split())
     if not text:
         return "Empty: type what to do, like 'open YouTube'.", None

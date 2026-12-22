@@ -401,7 +401,7 @@ class AuditLog:
     def write(self, action, target, decision, rule="", spoken=""):
         if not self.enabled:
             return
-        from agent.security import redact  # noqa: PLC0415
+        from agent.redact import redact  # noqa: PLC0415
         with self._lock:
             entry = {"time": datetime.now().isoformat(timespec="seconds"), "action": action,
                      "target": redact(str(target))[:300], "decision": decision, "rule": rule,
