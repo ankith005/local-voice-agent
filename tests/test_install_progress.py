@@ -138,7 +138,7 @@ needs_powershell = pytest.mark.skipif(not POWERSHELL, reason="PowerShell isn't i
 def test_powershell_scripts_parse():
     scripts = [str(ROOT / "scripts" / n) for n in ("install.ps1", "setup_window.ps1", "uninstall.ps1")]
     out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "parse.ps1"), *scripts],
-                         capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
     assert out.count(": OK") == 3, out
 
 
@@ -146,7 +146,7 @@ def test_powershell_scripts_parse():
 def test_setup_window_follows_an_install():
     out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "setup_window_logic.ps1"),
                           str(ROOT / "scripts" / "setup_window.ps1")],
-                         capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
     assert "partial='STEP\t2\tPython packages (the first'" in out      # half a line waits for the rest
     assert "title=Python packages (the first time)" in out and "bar=80" in out
     assert "g5=!" in out and "pinned=True" in out                       # a warning; Ollama's card

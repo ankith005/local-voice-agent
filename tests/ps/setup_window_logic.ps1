@@ -1,5 +1,7 @@
 # Loads setup_window.ps1's functions (not its window) and feeds them a status file, as the
 # installer would write it. Run by tests/test_install_progress.py when PowerShell is installed.
+# Windows PowerShell 5.1 prints in the old console code page; print UTF-8 like PowerShell 7
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $path = $args[0]
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
 $funcs = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
