@@ -8,7 +8,13 @@
 #   5. Voice files            (wake word, speech recognition, the voice)
 #   6. App icon + shortcuts   (Start menu, Desktop, start at sign-in)
 #   7. Start Jarvis
-param([switch]$NoStart)
+#
+# Run by the setup window (scripts\setup_window.ps1) with -Status <file>: every step is also
+# written there, one line each, "KIND<tab>text", for the window to show:
+#   STEP n<tab>title   OK text   WARN text   INFO text   SUB text (what's happening now)
+#   PCT n (0-100, the current step)   FAIL text   DONE
+# Run on its own (no -Status) it is the console installer, as before.
+param([switch]$NoStart, [string]$Status)
 
 # 'Continue' on purpose: in Windows PowerShell, 'Stop' turns any warning a program prints
 # into a crash. Each step checks $LASTEXITCODE instead.
@@ -21,15 +27,24 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root 'logs') | Out-Null
 $LogFile = Join-Path $Root 'logs\install.log'
 Start-Transcript -Path $LogFile -Append | Out-Null
 
-function Step($n, $text) { Write-Host ''; Write-Host "[$n/7] $text" -ForegroundColor Cyan }
-function Ok($text) { Write-Host "      OK  $text" -ForegroundColor Green }
-function Warn($text) { Write-Host "      !   $text" -ForegroundColor Yellow }
+function Report($kind, $text) {
+    if (-not $Status) { return }
+    for ($try = 0; $try -lt 10; $try++) {          # the window may be reading it this instant
+        try { Add-Content -LiteralPath $Status -Value ("$kind`t$text") -Encoding UTF8 -ErrorAction Stop; return }
+        catch { Start-Sleep -Milliseconds 50 }
+    }
+}
+function Step($n, $text) { Write-Host ''; Write-Host "[$n/7] $text" -ForegroundColor Cyan; Report 'STEP' "$n`t$text" }
+function Ok($text) { Write-Host "      OK  $text" -ForegroundColor Green; Report 'OK' $text }
+function Warn($text) { Write-Host "      !   $text" -ForegroundColor Yellow; Report 'WARN' $text }
+function Say($text) { Write-Host "      $text"; Report 'SUB' $text }
 function Fail($text) {
     Write-Host ''
     Write-Host "Setup stopped: $text" -ForegroundColor Red
     Write-Host "Details: $LogFile"
+    Report 'FAIL' $text
     Stop-Transcript | Out-Null
-    Read-Host 'Press Enter to close'
+    if (-not $Status) { Read-Host 'Press Enter to close' }
     exit 1
 }
 function Check-Signature($path, $publishers, $what) {
@@ -66,7 +81,7 @@ if (Test-Path $Manifest) {
         Write-Host ($bad | Select-Object -First 10 | Out-String)
         Fail 'some files are not the ones in the release. Download Jarvis again from GitHub Releases and extract it fresh.'
     }
-    Write-Host '      OK  every file matches the release' -ForegroundColor Green
+    Ok 'every file matches the release'
 }
 
 # ------------------------------------------------------------------ internet
@@ -94,7 +109,7 @@ function Winget-Install($id, $what, [string[]]$extra = @()) {
         Fail "$what is missing and winget is not available to install it. Install $what yourself, then run this again."
     }
     Need-Internet $what
-    Write-Host "      Installing $what (this can take a few minutes)..."
+    Say "Installing $what (this can take a few minutes)..."
     # winget's own source only (not the Microsoft Store), and its licence text goes to a log
     $wingetLog = Join-Path $Root 'logs\winget.log'
     winget install --id $id -e --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity @extra *> $wingetLog
@@ -154,7 +169,9 @@ function Install-Packages([string[]]$pipArgs, $total) {
     # progress; its exit code says what went wrong (2 no internet, 3 a hash didn't match)
     $extra = @()
     if (-not $Online) { $extra += '--no-index' }       # offline: only check what's already installed
-    & $VenvPy (Join-Path $Root 'scripts\pip_progress.py') --total $total --log $PipLog @pipArgs @extra
+    $statusArgs = @()
+    if ($Status) { $statusArgs = @('--status', $Status) }
+    & $VenvPy (Join-Path $Root 'scripts\pip_progress.py') --total $total --log $PipLog @statusArgs @pipArgs @extra
     switch ($LASTEXITCODE) {
         0 { return }
         2 { $script:Online = $false; Need-Internet 'the Python packages' }
@@ -165,7 +182,7 @@ function Install-Packages([string[]]$pipArgs, $total) {
 if ($Online) { & $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check 2>$null | Out-Null }
 if (Test-Path (Join-Path $Root 'requirements.lock')) {
     # exact versions, and pip refuses any file whose hash isn't the one recorded
-    Write-Host '      requirements.lock (exact versions, checked by hash)'
+    Say 'requirements.lock (exact versions, checked by hash)'
     $total = @(Select-String -Path (Join-Path $Root 'requirements.lock') -Pattern '^[A-Za-z0-9][^ ]*==').Count
     # (the same as: pip install --require-hashes -r requirements.lock)
     Install-Packages @('--require-hashes', '-r', 'requirements.lock') $total
@@ -202,6 +219,7 @@ function Close-OllamaWindow {
 }
 Write-Host '      Ollama is a free program that runs AI models on your own PC, so nothing you say'
 Write-Host '      leaves it. Jarvis uses it in the background; you never need to open it or sign in.'
+Report 'INFO' 'Ollama runs the AI model on your PC. Jarvis uses it in the background: you never need to open it or sign in.'
 $Ollama = Find-Ollama
 if (-not $Ollama) {
     Winget-Install 'Ollama.Ollama' 'Ollama'
@@ -226,14 +244,22 @@ if ($have) {
     Ok 'already downloaded'
 } else {
     Need-Internet "the AI model ($Model)"
-    Write-Host '      Downloading (about 3 GB, once; this is the brain that runs on your PC)...'
-    & $Ollama pull $Model
-    if ($LASTEXITCODE -ne 0) { Fail "downloading $Model" }
+    Say 'Downloading (about 3 GB, once; this is the brain that runs on your PC)...'
+    $statusArgs = @()
+    if ($Status) { $statusArgs = @('--status', $Status) }
+    & $VenvPy (Join-Path $Root 'scripts\pull_model.py') $Model @statusArgs
+    switch ($LASTEXITCODE) {
+        0 { }
+        2 { $script:Online = $false; Need-Internet "the AI model ($Model)" }
+        4 { & $Ollama pull $Model; if ($LASTEXITCODE -ne 0) { Fail "downloading $Model" } }   # API unreachable: Ollama's own way
+        default { Fail "downloading $Model. Details: $LogFile" }
+    }
     Ok 'downloaded'
 }
 
 # ------------------------------------------------------------------ 5. Voice files
 Step 5 'Voice files (wake word, speech recognition, the voice)'
+Report 'SUB' 'Getting the voice files (about 600 MB the first time)...'
 & $VenvPy -m agent.voice download --quiet
 if ($LASTEXITCODE -ne 0) {
     $why = if ($Online) { 'voice files did not download' } else { 'no internet, so the voice files could not download' }
@@ -313,6 +339,11 @@ if (-not $NoStart) {
 }
 
 Write-Host ''
-Write-Host 'All done. This window closes in 10 seconds.' -ForegroundColor Green
-Stop-Transcript | Out-Null
-Start-Sleep -Seconds 10
+Report 'DONE' 'Jarvis is installed'
+if ($Status) {
+    Stop-Transcript | Out-Null
+} else {
+    Write-Host 'All done. This window closes in 10 seconds.' -ForegroundColor Green
+    Stop-Transcript | Out-Null
+    Start-Sleep -Seconds 10
+}

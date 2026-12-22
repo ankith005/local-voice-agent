@@ -1,7 +1,5 @@
 # Jarvis: a voice assistant that lives on your PC
 
-https://github.com/user-attachments/assets/2cd4ba5f-8adc-458e-ba2c-1f6ad40a4581
-
 [![Latest release](https://img.shields.io/github/v/release/ankith005/local-voice-agent?label=download)](https://github.com/ankith005/local-voice-agent/releases/latest)
 [![Tests](https://github.com/ankith005/local-voice-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/ankith005/local-voice-agent/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -26,24 +24,27 @@ Jarvis's icon everywhere (taskbar, shortcuts, Settings → Apps). See the [chang
    from there, so don't leave it in Downloads.
 3. Open the **`Jarvis`** folder and double-click **`Install Jarvis.cmd`**.
 
-That's it. The installer does everything by itself (it takes a while the first time):
+That's it. A setup window opens and does everything by itself. It shows each step with a tick
+as it finishes, how far the big downloads have got, and what each choice is for. The first
+install takes a while, because it downloads about 6 GB:
 
 | Step | What | Size |
 |---|---|---|
 | 1 | Python 3.12 (if you don't have it) | ~30 MB |
 | 2 | The Python packages Jarvis uses | ~700 MB |
-| 3 | [Ollama](https://ollama.com), which runs the AI model (if you don't have it) | ~1 GB |
+| 3 | [Ollama](https://ollama.com), which runs the AI model (if you don't have it) | ~2 GB |
 | 4 | The AI model (`qwen3.5:4b`) | ~3 GB |
 | 5 | The voice files: wake word, speech recognition, Jarvis's voice | ~600 MB |
 | 6 | Shortcuts with the Jarvis icon: Start menu, Desktop, start when you sign in, and **Jarvis** / **Uninstall Jarvis** in his folder; the folder gets his icon; he's listed in **Settings → Apps** | |
 
-When it's done, Jarvis appears as a glowing orb at the bottom right of your screen. Nothing needs
+When it's done, press **Start Jarvis**: he appears as a glowing orb at the bottom right of your
+screen. Prefer a plain console? Run `Install Jarvis.cmd /console`. Nothing needs
 administrator rights; everything installs for your user only. A log of the install is
 kept in `logs\install.log`.
 
-> **"Windows protected your PC"?** Windows shows this for scripts it hasn't seen before.
-> Click **More info → Run anyway**. The installer is a plain text script; you can open
-> `scripts\install.ps1` in Notepad to read exactly what it does.
+> **"Open File – Security Warning" or "Windows protected your PC"?** Windows shows these for
+> downloaded scripts that aren't signed yet. Click **Run** (or **More info → Run anyway**). The
+> installer is plain text: open `scripts\install.ps1` in Notepad to read exactly what it does.
 
 > **Why don't `Install Jarvis.cmd` and `Uninstall Jarvis.cmd` have the orb icon?** Windows
 > doesn't let `.cmd` files have their own icon. After installing, use the **Jarvis** and

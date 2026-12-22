@@ -38,3 +38,117 @@ def test_progress_counts_packages_as_pip_reaches_them():
     assert progress.line().startswith("      2 of 3 packages, unpacking  (0:0")
     progress.show()
     assert out.getvalue().startswith("\r")
+
+
+# ---------------------------------------------------------------- the model download
+spec2 = importlib.util.spec_from_file_location("pull_model", ROOT / "scripts" / "pull_model.py")
+pull_model = importlib.util.module_from_spec(spec2)
+spec2.loader.exec_module(pull_model)
+
+
+class FakeResponse:
+    def __init__(self, events):
+        self.lines = [(e if isinstance(e, str) else __import__("json").dumps(e)).encode() + b"\n" for e in events]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        return iter(self.lines)
+
+
+def test_model_download_shows_gigabytes_and_writes_status(tmp_path):
+    big = 3_400_000_000
+    events = [{"status": "pulling manifest"},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": big, "completed": 0},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": big, "completed": big // 2},
+              {"status": "pulling def", "digest": "sha256:def", "total": 12_000, "completed": 12_000},
+              {"status": "pulling abc", "digest": "sha256:abc", "total": big, "completed": big},
+              {"status": "verifying sha256 digest"}, {"status": "success"}]
+    status, out = tmp_path / "status.txt", io.StringIO()
+    code = pull_model.pull("qwen3.5:4b", str(status), out=out, opener=lambda req, timeout: FakeResponse(events))
+    assert code == 0
+    assert "1.7 of 3.4 GB (49%)" in out.getvalue() or "1.7 of 3.4 GB (50%)" in out.getvalue()
+    lines = status.read_text(encoding="utf-8").splitlines()
+    assert "SUB\tPulling manifest" in lines and "PCT\t100" in lines
+
+
+def test_model_download_tells_no_internet_from_other_errors():
+    offline = {"error": 'pull model manifest: Get "https://registry.ollama.ai/v2/library/qwen3.5/manifests/4b": '
+                        "dial tcp: lookup registry.ollama.ai: no such host"}
+    assert pull_model.pull("m", out=io.StringIO(), opener=lambda r, timeout: FakeResponse([offline])) == 2
+    assert pull_model.pull("m", out=io.StringIO(),
+                           opener=lambda r, timeout: FakeResponse([{"error": "file does not exist"}])) == 1
+
+    def unreachable(request, timeout):
+        raise OSError("connection refused")
+    assert pull_model.pull("m", out=io.StringIO(), opener=unreachable) == 4
+
+
+def test_pip_progress_writes_status_only_when_it_changes(tmp_path):
+    status = tmp_path / "status.txt"
+    progress = pip_progress.Progress(4, out=io.StringIO(), status=str(status))
+    progress.show()
+    progress.show()
+    progress.read("Collecting a==1\n")
+    progress.show()
+    assert status.read_text(encoding="utf-8").splitlines() == [
+        "SUB\t0 of 4 packages, downloading", "PCT\t0", "SUB\t1 of 4 packages, downloading", "PCT\t22"]
+
+
+# ---------------------------------------------------------------- the setup window
+def test_install_jarvis_opens_the_setup_window():
+    cmd = (ROOT / "Install Jarvis.cmd").read_text(encoding="ascii")
+    assert "setup_window.ps1\" -Launch" in cmd and "/console" in cmd and "install.ps1" in cmd
+
+
+def test_setup_window_script_is_ascii_and_has_what_it_needs():
+    text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")    # PowerShell 5.1 without a BOM
+    for needed in ("System.Windows.Forms", "-Status", "-NoStart", "taskkill.exe", "Try again", "Start Jarvis",
+                   "Show details", "logs\\install.log", "FromHwnd", "Read-Status", "WindowStyle Hidden"):
+        assert needed in text, needed
+    # every card is a title and a text, and says something true about the choices
+    assert text.count("@('") >= 8 and "Ollama is a free program" in text and "About 6 GB" in text
+    # the colour is $Ink: PowerShell names ignore case, and $text is a parameter name
+    assert "$Text " not in text and "$Text=" not in text
+
+
+def test_installer_reports_each_step_for_the_window():
+    text = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
+    for needed in ("[string]$Status", "Report 'STEP'", "Report 'OK'", "Report 'WARN'", "Report 'FAIL'",
+                   "Report 'DONE'", "Report 'INFO'", "pull_model.py", "--status"):
+        assert needed in text, needed
+    assert "if (-not $Status) { Read-Host" in text      # the window never waits for Enter
+
+
+# ---------------------------------------------------------------- with PowerShell (CI has it)
+import shutil
+import subprocess
+
+import pytest
+
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
+needs_powershell = pytest.mark.skipif(not POWERSHELL, reason="PowerShell isn't installed here")
+
+
+@needs_powershell
+def test_powershell_scripts_parse():
+    scripts = [str(ROOT / "scripts" / n) for n in ("install.ps1", "setup_window.ps1", "uninstall.ps1")]
+    out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "parse.ps1"), *scripts],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+    assert out.count(": OK") == 3, out
+
+
+@needs_powershell
+def test_setup_window_follows_an_install():
+    out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "setup_window_logic.ps1"),
+                          str(ROOT / "scripts" / "setup_window.ps1")],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+    assert "partial='STEP\t2\tPython packages (the first'" in out      # half a line waits for the rest
+    assert "title=Python packages (the first time)" in out and "bar=80" in out
+    assert "g5=!" in out and "pinned=True" in out                       # a warning; Ollama's card
+    assert "state=done title=Jarvis is ready" in out and "primary=Start Jarvis bar=468" in out
+    assert "state=failed title=Setup stopped" in out and "primary=Try again" in out

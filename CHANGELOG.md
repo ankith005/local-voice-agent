@@ -3,6 +3,28 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.2 – The setup window (2026-12-23)
+
+v1.1.1 was released without the setup window; this release adds it.
+
+### Added
+- **A setup window.** `Install Jarvis.cmd` now opens a proper installer window instead of a
+  console. It shows:
+  - the 7 steps, with a tick as each one finishes;
+  - one progress bar for the whole install, with real progress for the 3 GB model download;
+  - what is happening right now;
+  - cards that explain the choices while you wait: why it's big, what Ollama is, why it's
+    private, why it takes a few minutes.
+
+  When something goes wrong it says what and why, with **Try again** and **Show details**. At the
+  end, **Start Jarvis**. The install underneath is the same one, with the same checks. The
+  console installer is still there: `Install Jarvis.cmd /console`.
+
+### Changed
+- **The model download shows real progress**, "1.2 of 3.4 GB (35%)", through Ollama's own API.
+- **Download size**: the README and the setup window say about 6 GB for a first install (Ollama alone
+  is about 2 GB), not 4 to 5 GB.
+
 ## v1.1.1 – Fixes from the first clean install (2026-12-23)
 
 Found by installing Jarvis on a brand-new Windows account (test plan, Batch 1).
