@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from dataclasses import dataclass, field
 
-from agent import fastpath, persona
+from agent import fastpath, guardrails, persona
 from agent.actions import Result, normalize
 from agent.discover import similarity
 from agent.llm import LLM, extract_calls, get
@@ -65,6 +65,7 @@ class Agent:
         self.history = deque(maxlen=6)     # the last 3 exchanges (user, assistant)
         if hasattr(tools, "run_command"):  # routine steps run exactly like things you say
             tools.run_command = self._handle
+        tools.forget = self.history.clear  # "clear my history" forgets the conversation too
 
     def system_prompt(self):
         """The base prompt plus the names it may use, so the model picks exact ones."""
@@ -86,7 +87,10 @@ class Agent:
     def handle(self, text):
         """One command -> Reply. The last few exchanges are kept, so a follow-up like
         "work teams" after "What app would you like me to add?" makes sense to the model."""
-        reply = self._handle(text)
+        try:
+            reply = self._handle(text)
+        except guardrails.Blocked as blocked:      # safety net: a "no" from the guardrails is an answer, not a crash
+            reply = Reply(guardrails.refusal(blocked), [], "fast")
         if text.strip() and reply.text:
             self.history.extend([{"role": "user", "content": text.strip()},
                                  {"role": "assistant", "content": reply.text[:500]}])
@@ -104,6 +108,8 @@ class Agent:
         text = re.sub(r"[\s,]+$", "", text)
         if not text:
             return Reply("", route="fast")
+        if hasattr(self.tools, "policy"):          # the guardrails count per request, and know what you said
+            self.tools.policy.new_request(text)
 
         quick = fastpath.match(text, self.settings)
         both = SPLIT.match(text)

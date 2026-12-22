@@ -32,6 +32,43 @@ function Fail($text) {
     Read-Host 'Press Enter to close'
     exit 1
 }
+function Check-Signature($path, $publishers, $what) {
+    # A program from the internet must carry a valid signature from its real publisher.
+    # Tampered: stop. Unsigned or another publisher: warn (some setups, like the Microsoft
+    # Store's Python, are signed differently).
+    $sig = Get-AuthenticodeSignature -FilePath $path -ErrorAction SilentlyContinue
+    if (-not $sig) { Warn "could not check the signature of $what"; return }
+    if ($sig.Status -eq 'HashMismatch' -or $sig.Status -eq 'NotTrusted') {
+        Fail "$what ($path) has a broken or untrusted signature: it may have been tampered with. Reinstall it from its official site."
+    }
+    $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }
+    if ($sig.Status -ne 'Valid' -or -not ($publishers | Where-Object { $subject -match $_ })) {
+        Warn "$what is not signed by its usual publisher ($($sig.Status)): $path"
+    } else {
+        Ok "$what signature checked"
+    }
+}
+
+# ------------------------------------------------------------------ 0. the download itself
+# A release carries MANIFEST.sha256: every file's fingerprint, exactly as built by GitHub.
+# A file that differs was changed after the release (or the download is damaged): stop.
+$Manifest = Join-Path $Root 'MANIFEST.sha256'
+if (Test-Path $Manifest) {
+    $bad = @()
+    foreach ($line in Get-Content $Manifest) {
+        if (-not ($line -match '^([0-9a-f]{64})  (.+)$')) { continue }
+        $want, $name = $Matches[1], $Matches[2]
+        $file = Join-Path $Root ($name.Replace('/', [IO.Path]::DirectorySeparatorChar))
+        if (-not (Test-Path -LiteralPath $file)) { $bad += "missing: $name"; continue }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower() -ne $want) { $bad += "changed: $name" }
+    }
+    if ($bad.Count -gt 0) {
+        Write-Host ($bad | Select-Object -First 10 | Out-String)
+        Fail 'some files are not the ones in the release. Download Jarvis again from GitHub Releases and extract it fresh.'
+    }
+    Write-Host '      OK  every file matches the release' -ForegroundColor Green
+}
+
 function Refresh-Path {
     # winget adds programs to PATH for NEW windows; this makes them visible in this one too
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
@@ -83,6 +120,8 @@ if (Test-Path $VenvPy) {
         if (-not $py) { Fail 'Python 3.12 could not be installed. Install it from python.org, then run this again.' }
     }
     $pyArgs = $py.Args
+    $pyPath = if ($py.Exe -eq 'py') { (& py @pyArgs -c "import sys; print(sys.executable)") } else { $py.Exe }
+    if ($pyPath -and (Test-Path $pyPath)) { Check-Signature $pyPath @('Python Software Foundation', 'Microsoft') 'Python' }
     & $py.Exe @pyArgs -m venv .venv
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $VenvPy)) { Fail 'could not create the .venv folder' }
     Ok 'Python ready'
@@ -91,10 +130,18 @@ if (Test-Path $VenvPy) {
 # ------------------------------------------------------------------ 2. Python packages
 Step 2 'Python packages (the first time this downloads a few hundred MB)'
 & $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
-foreach ($file in 'requirements.txt', 'requirements-voice.txt', 'requirements-app.txt') {
-    Write-Host "      $file"
-    & $VenvPy -m pip install -r $file --quiet --disable-pip-version-check
-    if ($LASTEXITCODE -ne 0) { Fail "installing the packages in $file" }
+if (Test-Path (Join-Path $Root 'requirements.lock')) {
+    # exact versions, and pip refuses any file whose hash isn't the one recorded
+    Write-Host '      requirements.lock (exact versions, checked by hash)'
+    & $VenvPy -m pip install --require-hashes -r requirements.lock --quiet --disable-pip-version-check
+    if ($LASTEXITCODE -ne 0) { Fail 'installing the packages (a package did not match its recorded hash, or the download failed)' }
+} else {
+    Warn 'no requirements.lock (a developer copy): installing the newest allowed versions, not checked by hash'
+    foreach ($file in 'requirements.txt', 'requirements-voice.txt', 'requirements-app.txt') {
+        Write-Host "      $file"
+        & $VenvPy -m pip install -r $file --quiet --disable-pip-version-check
+        if ($LASTEXITCODE -ne 0) { Fail "installing the packages in $file" }
+    }
 }
 Ok 'packages installed'
 
@@ -117,6 +164,7 @@ if (-not $Ollama) {
     $Ollama = Find-Ollama
     if (-not $Ollama) { Fail 'Ollama could not be installed. Get it from ollama.com, then run this again.' }
 }
+Check-Signature $Ollama @('Ollama') 'Ollama'
 if (-not (Test-Ollama)) {
     $app = Join-Path (Split-Path $Ollama) 'ollama app.exe'
     if (Test-Path $app) { Start-Process $app } else { Start-Process $Ollama -ArgumentList 'serve' -WindowStyle Hidden }
