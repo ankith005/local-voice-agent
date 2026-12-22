@@ -248,8 +248,29 @@ def test_an_edited_rules_file_locks_every_action(tmp_path, monkeypatch):
 
 def test_windows_line_endings_dont_break_the_seal(tmp_path):
     crlf = tmp_path / "g.py"
-    crlf.write_bytes(Path(guardrails.__file__).read_bytes().replace(b"\n", b"\r\n"))
+    lf = Path(guardrails.__file__).read_bytes().replace(b"\r\n", b"\n")   # a Windows checkout may already be CRLF
+    crlf.write_bytes(lf.replace(b"\n", b"\r\n"))
     assert guardrails.integrity(crlf)[0]
+
+
+def test_temp_given_by_a_short_name_is_still_temp(tmp_path, monkeypatch):
+    """GitHub's Windows: TEMP is C:/Users/RUNNER~1/AppData/Local/Temp, files in it come as the full name."""
+    import tempfile
+    home = tmp_path / "home"
+    real_temp = home / "AppData" / "Local" / "Temp"
+    real_temp.mkdir(parents=True)
+    short = tmp_path / "RUNNER~1"
+    try:
+        short.symlink_to(real_temp, target_is_directory=True)    # a second name for the same folder
+    except OSError:
+        pytest.skip("making a link needs Developer Mode on Windows")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(short))
+    for name in ("TEMP", "TMP", "APPDATA", "LOCALAPPDATA"):
+        monkeypatch.delenv(name, raising=False)
+    policy = Policy({}, tmp_path / "jarvis")
+    assert not policy.protected(str(real_temp / "pytest-0" / "old"))         # Temp, by its full name: fine
+    assert policy.protected(str(home / "AppData" / "Roaming" / "x"))         # the rest of AppData: still not
 
 
 # ---------------------------------------------------------------- the audit log shows any editing

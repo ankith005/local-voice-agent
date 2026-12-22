@@ -214,7 +214,10 @@ def _protected_places(jarvis_root):
                                                               ".github", "docs", ".venv", "models", "logs")]
     places["jarvis_itself"] = [str(root)]
     # the temp folder is for throwaway files: fine, even though it sits inside AppData
-    places["temp"] = [tempfile.gettempdir(), env("TEMP", ""), env("TMP", "")]
+    # (with their full names too: Windows may give Temp as C:/Users/RUNNER~1/..., but paths inside it
+    # arrive spelled C:/Users/runneradmin/...)
+    temps = [tempfile.gettempdir(), env("TEMP", ""), env("TMP", "")]
+    places["temp"] = temps + [os.path.realpath(t) for t in temps if t]
     places["files"] = [str(root / name) for name in ("config.yaml", "config.local.yaml", "added.local.yaml",
                                                       "permissions.local.yaml", "Install Jarvis.cmd",
                                                       "Uninstall Jarvis.cmd")]
