@@ -30,7 +30,7 @@ from agent.permissions import Permissions
 from agent.understand import Cancelled
 
 URI = re.compile(r"^[a-z][a-z0-9+.-]+:", re.I)  # https:, steam:, spotify: (not C:)
-from agent.names import FILLER, SPECIAL_FOLDERS, WEB_ADDRESS, normalize  # noqa: F401 (used here and by others)
+from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
 
 
 # ---------------------------------------------------------------- the system door
