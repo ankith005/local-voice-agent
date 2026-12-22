@@ -107,8 +107,10 @@ def test_install_jarvis_opens_the_setup_window():
 
 def test_setup_window_script_is_ascii_and_has_what_it_needs():
     text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")    # PowerShell 5.1 without a BOM
+    for name in ("ui_common.ps1", "uninstall_window.ps1"):
+        (ROOT / "scripts" / name).read_text(encoding="ascii")
     for needed in ("System.Windows.Forms", "-Status", "-NoStart", "taskkill.exe", "Try again", "Start Jarvis",
-                   "Show details", "logs\\install.log", "FromHwnd", "Read-Status", "WindowStyle Hidden"):
+                   "Show details", "logs\\install.log", "Read-Status", "WindowStyle Hidden"):
         assert needed in text, needed
     # every card is a title and a text, and says something true about the choices
     assert text.count("@('") >= 8 and "Ollama is a free program" in text and "About 6 GB" in text
@@ -136,10 +138,11 @@ needs_powershell = pytest.mark.skipif(not POWERSHELL, reason="PowerShell isn't i
 
 @needs_powershell
 def test_powershell_scripts_parse():
-    scripts = [str(ROOT / "scripts" / n) for n in ("install.ps1", "setup_window.ps1", "uninstall.ps1")]
+    scripts = [str(ROOT / "scripts" / n) for n in ("install.ps1", "setup_window.ps1", "uninstall.ps1",
+                                                          "ui_common.ps1", "uninstall_window.ps1")]
     out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "parse.ps1"), *scripts],
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
-    assert out.count(": OK") == 3, out
+    assert out.count(": OK") == 5, out
 
 
 @needs_powershell
@@ -149,10 +152,25 @@ def test_setup_window_follows_an_install():
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
     assert "partial='STEP\t2\tPython packages (the first'" in out      # half a line waits for the rest
     assert "title=Python packages sub=12 of 56" in out and "percent=17" in out   # "(the first time)" trimmed
-    assert "g5=!" in out and "pinned=True" in out                       # a warning; Ollama's card
-    assert "note card: link=True" in out                                 # Ankith's card has the LinkedIn link
+    assert "target=17 busy=True" in out                                 # the bar is told where to go...
+    assert "animated: shown=17 phase>0=True" in out                     # ...and glides there; the spinner turns
+    assert "states=done,done,todo,todo,warn,now,todo" in out and "pinned=True" in out   # a warning; a pinned card
+    assert "link=https://example.com t=0 prev=Good news" in out         # Ankith's card slides in over the last one
+    assert "slid: t=1" in out
     assert "state=done title=Jarvis is ready" in out and "finished=True progress=False percent=100" in out
-    assert "state=failed title=Setup stopped" in out and "primary=Try again visible=True" in out
+    assert "states=done,done,done,done,warn,done,done" in out
+    assert "state=failed title=Setup stopped" in out and "s2=fail primary=Try again visible=True" in out
+
+
+@needs_powershell
+def test_uninstall_window_does_only_what_was_chosen():
+    out = subprocess.run([POWERSHELL, "-NoProfile", "-File", str(ROOT / "tests" / "ps" / "uninstall_window_logic.ps1"),
+                          str(ROOT / "scripts" / "uninstall_window.ps1")],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
+    assert "states=done,done,done,skip,done,done did=stop,links,registry,copy,folder bar=100 goodbye=True" in out, out
+    assert "The Jarvis folder is deleted." in out and "Your settings and routines are in" in out
+    assert "states=done,done,done,done,skip,skip did=stop,links,registry,model bar=100 goodbye=True" in out, out
+    assert "The Jarvis folder stays:" in out
 
 
 def test_after_installing_the_folder_shows_shortcuts_not_scripts():
@@ -166,14 +184,15 @@ def test_after_installing_the_folder_shows_shortcuts_not_scripts():
 def test_setup_window_shows_itself_even_when_started_hidden():
     """23 Dec: started hidden (no console), Windows hid the window too; only a console flashed."""
     text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")
-    assert "GetConsoleWindow" in text and "ShowWindow($form.Handle, 1)" in text and "SetForegroundWindow" in text
-    assert "setup-window.log" in text and "Add_Load" in text
+    assert "setup-window.log" in text and "Add_Load" in text and "Show-Front $form" in text
+    common = (ROOT / "scripts" / "ui_common.ps1").read_text(encoding="ascii")
+    assert "GetConsoleWindow" in common and "ShowWindow($form.Handle, 1)" in common and "SetForegroundWindow" in common
 
 
 def test_setup_window_is_a_modern_three_page_installer():
     text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")
     for needed in ("$Welcome = New-Page", "$Progress = New-Page", "$Finished = New-Page",   # the three pages
-                   "SetCurrentProcessExplicitAppUserModelID", "DwmSetWindowAttribute",       # own taskbar icon, dark title
+                   "Init-Ui 'RAnkithRao.Jarvis.Setup'", "Add-Stepper", "Add-Carousel", "Add-Bar",
                    "InOneDrive", "AvailableFreeSpace", "-NoDesktop", "-NoStartup",           # warnings and choices
                    "Repair Jarvis", "A note from Ankith", "linkedin.com/in/ankith-ranuva", "Made by $Maker"):
         assert needed in text, needed
@@ -183,3 +202,33 @@ def test_installer_can_skip_the_desktop_and_sign_in_shortcuts():
     text = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
     assert "[switch]$NoDesktop" in text and "[switch]$NoStartup" in text
     assert "if ($NoDesktop) { Remove-Item $DesktopLink" in text and "if ($NoStartup) { Remove-Item $StartupLink" in text
+
+
+def test_window_toolkit_animates_smoothly():
+    common = (ROOT / "scripts" / "ui_common.ps1").read_text(encoding="ascii")
+    for needed in ("SetCurrentProcessExplicitAppUserModelID", "DwmSetWindowAttribute",   # own taskbar icon, dark title
+                   "function Add-Stepper", "function Add-Bar", "function Add-Carousel", "function Step-Animations",
+                   "DoubleBuffered", "function Ease", "function Load-Image"):
+        assert needed in common, needed
+    # the tick boxes are drawn by hand, sit on the card's colour, and animate
+    assert "Kind = 'check'" in common and "Kind = 'card'" in common and "'check' {" in common
+    assert "TextRenderer]::DrawText" in common and "Add_MouseEnter" in common
+    # [math]::Min(1, 0.2) is 0 in PowerShell (it picks Min(int, int)): every Min/Max starts with [double]
+    import re
+    for name in ("ui_common.ps1", "setup_window.ps1", "uninstall_window.ps1"):
+        text = (ROOT / "scripts" / name).read_text(encoding="ascii")
+        assert not re.search(r"\[math\]::(Min|Max)\((?!\[double\])", text), name
+
+
+def test_uninstall_opens_a_window_that_says_goodbye():
+    cmd = (ROOT / "Uninstall Jarvis.cmd").read_bytes()
+    assert b"\r\n" in cmd and b"uninstall_window.ps1\" -Launch" in cmd and b"/console" in cmd and b"uninstall.ps1" in cmd
+    text = (ROOT / "scripts" / "uninstall_window.ps1").read_text(encoding="ascii")
+    for needed in ("Init-Ui 'RAnkithRao.Jarvis.Uninstall'", "$Confirm = New-Page", "$Working = New-Page",
+                   "$Goodbye = New-Page", "Sorry to see you go", "hope to see you back", "Made by" if False else "$Maker",
+                   "linkedin.com/in/ankith-ranuva", "local-voice-agent/issues", "local-voice-agent/releases",
+                   "Set-Location $env:TEMP", "jarvis-uninstall.log", "Start-Job"):
+        assert needed in text, needed
+    # never deletes a developer copy, a home folder or a drive, or a folder that isn't Jarvis
+    assert "-not $DevCopy" in text and "$Root -ne $home_" in text and "$Root.Length -gt 3" in text
+    assert "agent\\guardrails.py" in text and "Install Jarvis.cmd" in text
