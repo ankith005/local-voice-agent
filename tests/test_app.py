@@ -59,8 +59,20 @@ def test_missing_packages_are_found_and_installed():
     def run(cmd, **kw):
         calls.append(cmd)
         return type("R", (), {"returncode": 0, "stderr": ""})()
-    assert install_requirements(["requirements-app.txt"], lambda line: None, run=run)
+    # no lock file (a developer copy): the requirements file itself
+    assert install_requirements(["requirements-app.txt"], lambda line: None, run=run, lock="no-such.lock")
     assert calls[0][1:4] == ["-m", "pip", "install"] and calls[0][-2].endswith("requirements-app.txt")
+
+
+def test_with_a_lock_file_missing_packages_come_from_it_checked_by_hash(tmp_path):
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("pyyaml==6.0.2 --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8")
+    calls = []
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+    assert install_requirements(["requirements-app.txt", "requirements-voice.txt"], lambda line: None, run=run, lock=lock)
+    assert len(calls) == 1 and "--require-hashes" in calls[0] and calls[0][-2] == str(lock)
 
 
 def test_every_requirements_file_exists():

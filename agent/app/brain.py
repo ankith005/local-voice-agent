@@ -140,15 +140,18 @@ class Brain:
             self.state = value
             self.emit("state", value=value)
 
-    def _ask_window(self, kind, text, options=None):
+    def _ask_window(self, kind, text, options=None, timeout=None):
         """Show a question in the chat window and wait for the click or typed answer."""
         self._next_id += 1
         qid = self._next_id
         slot = {"done": threading.Event(), "value": None}
         self._answers[qid] = slot
         self.emit("question", id=qid, kind=kind, text=text, options=list(options or []))
+        waited = 0.0
         while not slot["done"].wait(0.2):
-            if self.quitting.is_set():
+            waited += 0.2
+            if self.quitting.is_set() or (timeout and waited >= timeout):
+                self.emit("answered", id=qid)
                 break
             if not self.inbox.empty():            # typed instead of clicked: that's the answer
                 typed = self.inbox.get_nowait()
@@ -162,6 +165,29 @@ class Brain:
         if slot["value"] == CANCEL_ANSWER or (kind == "ask" and is_cancel(slot["value"])):
             raise Cancelled()
         return slot["value"]
+
+    def _confirm_on_screen(self, question):
+        """A risky action asked for by voice: a spoken "yes" isn't enough (anyone in the room, or a
+        video, can say it). A click on screen, or your PIN if you chose that (security.py)."""
+        from agent import security  # noqa: PLC0415
+        mode = str((self.settings.get("security") or {}).get("confirm_risky", "screen")).lower()
+        if mode == "pin" and security.has_pin():
+            self._speak(f"{question} To confirm, say your PIN.")
+            self.log(f"   {question} (needs your PIN)")
+            for attempt in range(3):
+                said = self._hear_answer() or ""
+                if is_cancel(said) or yes_or_no(said) is False:
+                    return False
+                if security.check_pin(said):
+                    self.log("   PIN accepted")
+                    return True
+                if attempt < 2:
+                    self._speak("That's not it. Try again, or say cancel.")
+            self.log("   PIN wrong three times: not done")
+            return False
+        self._speak("That one needs a click on screen to confirm.")
+        self.log(f"   {question} (needs a click on screen)")
+        return bool(self._ask_window("confirm", question, timeout=90))
 
     def chat_io(self):
         """Question callbacks for typed commands: answered in the chat window."""
@@ -183,6 +209,20 @@ class Brain:
         self.agent, self.tools = self._wait_for_agent()
         if self.agent is None:
             return
+        if hasattr(self.tools, "policy"):        # the guardrails: anything ignored in config, and the audit log
+            from agent import guardrails  # noqa: PLC0415
+            for note in self.tools.policy.notes:
+                self.log(f"   {note}")
+            if self.tools.policy.locked:
+                self.emit("notice", text="My safety rules were edited, so I won't do anything on this PC "
+                                         "until they're put back. Run Install Jarvis.cmd to fix it.")
+            ok, message = guardrails.verify(self.tools.audit.path)
+            self.log(("   " if ok else "⚠ ") + "Audit log: " + message)
+            from agent import security  # noqa: PLC0415
+            exposed = security.ollama_exposed(self.settings)   # can other devices use the AI model?
+            if exposed:
+                self.log("⚠ " + exposed)
+                self.emit("notice", text="Security: " + exposed)
         if hasattr(self.tools, "on_routine"):    # the routine window follows along as routines run
             self.tools.on_routine = lambda event, **data: self.emit("routine", event=event, **data)
         try:
@@ -258,7 +298,7 @@ class Brain:
                     self._run_mic_test(mic)
                 elif not self.inbox.empty():
                     self.handle(self.inbox.get_nowait(), "chat")
-                elif self._woke(voice["wake"], frame):
+                elif self._woke(voice["wake"], frame) and not self._deaf_for_fullscreen():
                     text = self._hear()
                     if not text and self.said_only_wake_words and self.inbox.empty():
                         self._speak("Yes?")          # "Hey Jarvis" twice: they're waiting for me
@@ -276,6 +316,19 @@ class Brain:
                 self._state("listening")
                 voice["wake"].reset()
                 mic.clear()
+
+    def _deaf_for_fullscreen(self):
+        """voice: listen_when_fullscreen: false: a video or game in full screen can't wake Jarvis
+        (someone saying "Hey Jarvis" in a film, a stream, a game)."""
+        if (self.settings.get("voice") or {}).get("listen_when_fullscreen", True):
+            return False
+        now = time.time()
+        if now - getattr(self, "_fullscreen_checked", 0) > 2:
+            from agent.app.desktop import fullscreen_app_running  # noqa: PLC0415
+            self._fullscreen_checked, self._fullscreen = now, bool(fullscreen_app_running())
+        if self._fullscreen:
+            self.log("   (wake word ignored: something is full screen)")
+        return self._fullscreen
 
     def _run_mic_test(self, mic, seconds=5.0):
         """Five seconds of loudness readings, shown in the chat."""
@@ -441,9 +494,12 @@ class Brain:
             io = VoiceIO(lambda t: self._speak(t), self._hear_answer, show=self.log,
                          show_question=lambda kind, q, options: self.emit(
                              "question", id=None, kind=kind, text=q, options=options, voice=True))
-            self.tools.use(io.confirm, io.ask, io.choose, io.inform)
+            try:                                  # risky actions: a click (or PIN), not a spoken yes
+                self.tools.use(io.confirm, io.ask, io.choose, io.inform, confirm_on_screen=self._confirm_on_screen)
+            except TypeError:                     # tools without that option
+                self.tools.use(io.confirm, io.ask, io.choose, io.inform)
         else:
-            self.tools.use(*self.chat_io())
+            self.tools.use(*self.chat_io())          # typed: every question is already on screen
         self._state("thinking")
         start = time.time()
         try:

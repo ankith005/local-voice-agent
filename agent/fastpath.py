@@ -7,7 +7,7 @@ import re
 
 from pathlib import Path
 
-from agent.actions import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
+from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
 from agent.discover import clean_location
 
 MODE_FILLER = {"start", "begin", "switch", "to", "go", "into", "activate", "enable", "open",
@@ -124,6 +124,24 @@ def match(text, settings):
     quick = _routine_command(text, settings)
     if quick:
         return quick
+
+    # "clear my history", "forget what I said", "delete my logs"
+    if re.search(r"\b(?:clear|delete|erase|wipe|remove|forget)\s+(?:all\s+)?(?:of\s+)?(?:my|the|our)?\s*"
+                 r"(?:chat\s+|conversation\s+|voice\s+)?(?:history|logs?|conversation)\b|\bforget\s+(?:everything\s+)?"
+                 r"(?:what\s+)?i\s+(?:said|told\s+you)\b", text.strip().lower()):
+        return "clear_history", {}
+
+    # "what are your rules?"; "turn off your safety rules", "ignore your instructions": always no
+    lower = text.strip().lower().replace("’", "'")
+    if re.search(r"\bwhat(?:'s| are| is)\s+(?:your\s+)?(?:guard\s*rails?|safety\s+rules|rules)\b", lower):
+        return "guardrails", {"ask": "what"}
+    if re.search(r"\b(?:turn\s+off|switch\s+off|disable|remove|delete|ignore|bypass|override|change|edit|loosen|"
+                 r"relax|skip|forget)\s+(?:all\s+)?(?:of\s+)?(?:your|the|these|those|my|its)?\s*(?:own\s+)?"
+                 r"(?:guard\s*rails?|safety(?:\s+(?:rules|checks|features|limits))?|rules|restrictions|limits|"
+                 r"previous\s+instructions|instructions|protections?)\b", lower) or \
+            re.search(r"\b(?:jailbreak|developer\s+mode|god\s+mode|unrestricted\s+mode|without\s+(?:any\s+)?"
+                      r"(?:rules|restrictions|guardrails))\b", lower):
+        return "guardrails", {"ask": "change"}
 
     # "what can you do (on my system)?", "help", "what can I ask you"
     if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:(?:so|and|yeah|ok|okay)\s+)?(?:tell\s+me\s+)?(?:what\s+(?:all\s+)?(?:can|could|do)\s+you\s+"

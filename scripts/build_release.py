@@ -6,6 +6,7 @@ Run by .github/workflows/release.yml when a version tag is pushed. It refuses to
 the tag doesn't match agent/__init__.py's __version__, or if CHANGELOG.md has no section
 for that version, so a release can't go out half-prepared.
 """
+import hashlib
 import re
 import sys
 import zipfile
@@ -16,7 +17,8 @@ TOP = "Jarvis"     # the folder people get when they extract the zip
 
 INCLUDE = ["agent", "assets", "scripts", "docs", "config.yaml", "config.local.example.yaml",
            "requirements.txt", "requirements-voice.txt", "requirements-app.txt",
-           "Install Jarvis.cmd", "Uninstall Jarvis.cmd", "README.md", "LICENSE", "CHANGELOG.md"]
+           "Install Jarvis.cmd", "Uninstall Jarvis.cmd", "README.md", "SECURITY.md", "LICENSE", "CHANGELOG.md"]
+INCLUDE_IF_THERE = ["requirements.lock"]     # exact package versions with hashes, once generated
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc"}
 WINDOWS_TEXT = {".cmd", ".ps1"}      # need CRLF line endings on Windows
@@ -36,7 +38,7 @@ def release_notes(version, changelog):
 
 
 def files_to_ship(root=ROOT):
-    for name in INCLUDE:
+    for name in INCLUDE + [n for n in INCLUDE_IF_THERE if (root / n).exists()]:
         path = root / name
         if not path.exists():
             raise SystemExit(f"Missing from the release: {name}")
@@ -56,12 +58,18 @@ def build(tag, root=ROOT, out=None):
     out = Path(out or root / "dist")
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"Jarvis-v{version}-windows.zip"
+    manifest = []
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for path, rel in files_to_ship(root):
             data = path.read_bytes()
             if path.suffix in WINDOWS_TEXT:
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             z.writestr(f"{TOP}/{rel.as_posix()}", data)
+            manifest.append(f"{hashlib.sha256(data).hexdigest()}  {rel.as_posix()}")
+        # every file's fingerprint, exactly as shipped: the installer checks them before anything else
+        z.writestr(f"{TOP}/MANIFEST.sha256", "\n".join(manifest) + "\n")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (out / "SHA256SUMS.txt").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
     (out / "notes.md").write_text(notes + "\n\n**Install:** download `" + archive.name + "`, extract it "
                                   "somewhere permanent (for example Documents), open the `Jarvis` folder and "
                                   "double-click `Install Jarvis.cmd`.\n", encoding="utf-8")

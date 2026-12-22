@@ -1,0 +1,13 @@
+# Dependabot: opens a pull request when a package or a GitHub Action Jarvis uses has a security
+# fix or a new version. Each one runs the tests before you merge it.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
