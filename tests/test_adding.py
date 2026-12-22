@@ -92,7 +92,7 @@ def test_shortcut_found_before_asking(settings, tmp_path):
     tools, system, asked = make_tools(settings, tmp_path, yes=True, shortcuts=tmp_path / "Start")
     result = tools.call("open_app", {"app": "obs studio"})
     assert result.ok and "Added obs studio" in result.text
-    assert asked == ["May I look at your Start menu and Desktop shortcuts to find it? Nothing leaves this PC.",
+    assert asked == ["It stays on this PC. May I look at your Start menu and Desktop shortcuts to find it?",
                      "I found 'OBS Studio (64bit)' in your shortcuts. Add it as the app 'obs studio'?"]
     assert system.done == [("open", str(lnk))]
 

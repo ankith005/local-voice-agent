@@ -31,6 +31,6 @@ def load_settings(root=ROOT):
     added = root / (settings.get("agent") or {}).get("added_file", "added.local.yaml")
     if added.exists():
         settings = merge(settings, yaml.safe_load(added.read_text(encoding="utf-8")) or {})
-    for table in ("modes", "apps", "games", "sites"):
+    for table in ("modes", "apps", "games", "sites", "routines"):
         settings[table] = settings.get(table) or {}
     return settings

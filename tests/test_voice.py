@@ -102,3 +102,45 @@ def test_recommendation_prints_cleanly_with_float32_scores():
     scores = [np.float32(x) for x in (0.24, 0.97, 0.93, 0.81, 0.82, 0.80, 0.91, 0.38, 0.49)]  # the real run
     best = recommend_threshold(scores, np.float32(0.02))
     assert type(best) is float and str(best) == "0.33"
+
+
+def test_owner_voice_is_the_default_and_stays():
+    """The owner chose HFC with no effect. Nothing may change it back to a robot voice."""
+    import yaml
+    from agent.settings import ROOT
+    from agent.voice.__main__ import voice_settings
+    shared = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))["voice"]
+    assert shared["voice"] == "en_US-hfc_male-medium" and shared["voice_effect"] == "none"
+    v = voice_settings({})                      # no config at all
+    assert v["voice"] == "en_US-hfc_male-medium" and v["effect"] == "none"
+
+
+def test_made_up_phrases_from_silence_are_dropped():
+    from agent.voice.stt import clean_transcript
+    for junk in ("Thanks for watching!", " Thank you.", "you", "[Music]", "(silence)", "Please subscribe."):
+        assert clean_transcript(junk) == "", junk
+    assert clean_transcript("Thank you for opening Brave") == "Thank you for opening Brave"
+    assert clean_transcript("open android folder") == "open android folder"
+    for number in ("7.", "12", " 3!"):                       # a spoken list choice, seen in a real log
+        assert clean_transcript(number) == number
+
+
+def test_recorder_uses_a_known_background_level():
+    """The beep's echo right after the wake word mustn't be taken as the room's level."""
+    from agent.voice.listen import record_utterance
+    echo, speech, quiet = (np.full(1280, v, np.int16) for v in (4000, 3000, 250))
+    frames = [echo] * 3 + [speech] * 10 + [quiet] * 15
+    assert record_utterance(iter(frames)) is None                         # learns 4000 as "quiet": misses you
+    audio = record_utterance(iter(frames), noise_floor=280)
+    assert audio is not None and len(audio) >= 10 * 1280
+
+
+def test_wake_phrase_from_a_built_in_name_or_your_own_model():
+    from agent.voice.wake import is_model_file, phrase_for
+    assert phrase_for("hey_jarvis") == "Hey Jarvis"
+    assert phrase_for("models/wake/hey_jarvis.onnx") == "Hey Jarvis"
+    assert phrase_for(r"P:\models\Hey-Jarvis_v0.1.tflite") == "Hey Jarvis"
+    assert is_model_file("x/hey_jarvis.onnx") and not is_model_file("hey_jarvis")
+    from agent.voice.__main__ import voice_settings
+    assert voice_settings({"voice": {"wake_word": "models/wake/hey_jarvis.onnx"}})["wake_phrase"] == "Hey Jarvis"
+    assert voice_settings({"voice": {"wake_phrase": "Jarvis"}})["wake_phrase"] == "Jarvis"

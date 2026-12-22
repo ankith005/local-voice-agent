@@ -11,3 +11,14 @@ bench/results/*.json
 teach/
 *.local.yaml
 .env
+
+# Made by the installer on your PC
+desktop.ini
+/Jarvis.lnk
+/Uninstall Jarvis.lnk
+
+# Release builds
+dist/
+
+# The file list for checking an update zip (not part of the project)
+file-check.json

@@ -2,7 +2,8 @@
 
 # Who the assistant is. Rename it in config.local.yaml, or just say "call yourself Max".
 assistant:
-  name: Shiro   # after the creator's dog (not the one from Crayon Shin-chan)
+  name: Jarvis   # matches the "Hey Jarvis" wake word; rename anytime: "call yourself Max"
+  creator: ""    # who built him, for "who created you?" (set yours in config.local.yaml)
 
 # The model the agent uses. Set this from the benchmark result (bench/run_bench.py).
 model: qwen3.5:4b
@@ -16,9 +17,11 @@ candidates:
 
 # How the model runs. A smaller context uses less VRAM; 4096 is plenty for commands.
 llm:
-  context_tokens: 4096
+  context_tokens: 8192   # room for the prompt, the tools and the last few messages
   temperature: 0
-  keep_alive: 30m   # how long the model stays loaded after the last request
+  keep_alive: 5m    # how long the model stays on the graphics card after the last request. Shorter frees
+                    # video memory sooner (smoother 4K video and games); the next command then takes ~3 s longer
+  use_gpu: true     # false: run the model on the processor; the graphics card stays free, answers are slower
 
 # A model "passes" the benchmark at or above this tool accuracy.
 bench:
@@ -34,22 +37,33 @@ sites:      # site name -> URL
   claude: https://claude.ai
   youtube: https://www.youtube.com
   google: https://www.google.com
+  amazon: https://www.amazon.in
+  wikipedia: https://en.wikipedia.org
 
 agent:
   log_file: logs/actions.jsonl     # every action, one JSON line each
+  routine_window_on_run: true      # show the routine map (and each step lighting up) while a routine runs
+  explorer_tabs: true             # a folder opens as a new tab in File Explorer, if it's open (Windows 11)
+  terminal_tabs: true             # terminals open as tabs in Windows Terminal, if it's installed
+  vscode_in_routines: new         # a routine opens folders in VS Code in: new (a window each) | add | replace
+  daily_launcher: ""               # Daily Launcher's folder, for "import my daily launcher" (found by itself if empty)
   notes_folder: teach              # your notes (.md/.txt); never committed
   search_url: https://duckduckgo.com/?q={query}   # opened in the browser if results can't be read
   temperature_unit: celsius        # or fahrenheit
 
 # Voice (phase 2). Check each part with:  python -m agent.voice check
 voice:
-  wake_word: hey_jarvis        # openWakeWord's built-in model
-  wake_threshold: 0.33         # 0-1; lower hears it more easily but triggers by mistake more.
+  wake_word: hey_jarvis        # a built-in openWakeWord model, or your own: models/wake/hey_max.onnx
+  wake_phrase: null            # what to say, shown in the app; null = from the name ("Hey Jarvis")
+  wake_threshold: 0.5          # 0-1; lower hears it more easily but triggers by mistake more.
                                # 'python -m agent.voice check wake' recommends one for your voice
   wake_vad: 0.5                # only score audio with speech in it (0 = off)
+  follow_up: true              # after a spoken command, ask "Anything else?" and listen without the wake word
+  follow_up_seconds: 6         # how long to wait for a follow-up before going quiet
+  stt_beam: 3                  # 1 = fastest; 3 = weighs a few readings (fewer mix-ups, ~0.5 s slower)
   stt_model: small.en          # speech recognition: base.en is faster, small.en more accurate
-  voice: en_US-hfc_male-medium
-  voice_effect: none         # none, robot or "deep robot"
+  voice: en_US-hfc_male-medium # Piper voice, the owner's choice: keep it. Hear others: python -m agent.voice try-voices
+  voice_effect: none           # the owner's choice: keep it (others: robot, "deep robot")
   voices_folder: models/voices
   input_device: null           # microphone number from 'check mic'; null = Windows default
   language: en

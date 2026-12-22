@@ -9,7 +9,7 @@ def test_asks_once_and_remembers(tmp_path):
     perms = Permissions(store, confirm=lambda q: (asked.append(q), True)[1])
 
     assert perms.request(projects, "to look for your code")
-    assert asked == [f"May I look inside {projects}? (to look for your code) Nothing leaves this PC."]
+    assert asked == [f"It stays on this PC. May I look inside {projects}, to look for your code?"]
     assert perms.request(projects / "app" / "package.json", "x")   # inside an allowed folder: no new question
     assert len(asked) == 1
 

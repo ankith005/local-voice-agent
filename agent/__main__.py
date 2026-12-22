@@ -126,13 +126,17 @@ def run_voice(settings, agent, tools, push_to_talk=False):
         sys.exit("The voice files aren't downloaded yet. Run: python -m agent.voice download")
     print("Loading voice…", end=" ", flush=True)
     speaker = Speaker(model, v["effect"])
-    stt = Transcriber(v["stt_model"], hints=known_names(settings))
+    stt = Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"])
     wake = None if push_to_talk else WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"])
     print("ready.")
     try:
-        with Microphone(v["input_device"]) as mic:
-            run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=push_to_talk, beep=beep)
-    except KeyboardInterrupt:
+        while True:
+            with Microphone(v["input_device"]) as mic:   # closed while asleep: the mic is really off
+                reason = run(agent, tools, settings, speaker, mic, wake, stt, push_to_talk=push_to_talk, beep=beep)
+            if reason != "sleep":
+                break
+            input("Sleeping, microphone off. Press Enter to wake him. ")
+    except (KeyboardInterrupt, EOFError):
         print()
     if tools.timers and any(t.is_alive() for t in tools.timers):
         print("Note: timers stop when the agent closes.")

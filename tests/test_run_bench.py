@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 
 import yaml
 
-from agent.tools import TOOL_NAMES
+from agent.tools import MODEL_TOOLS
 from bench import run_bench
 from bench.run_bench import ROOT
 
@@ -32,7 +32,7 @@ class FakeOllama:
         self.loaded.pop(model, None)
 
     def chat(self, model, messages, tools, options, keep_alive, think=None):
-        assert {t["function"]["name"] for t in tools} == set(TOOL_NAMES)
+        assert {t["function"]["name"] for t in tools} == {t["function"]["name"] for t in MODEL_TOOLS}
         if model == "nothink:1b" and think is not None:
             raise RuntimeError('"nothink:1b" does not support thinking')
         first = model not in self.loaded

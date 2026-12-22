@@ -12,13 +12,15 @@ from agent.voice.audio import FRAME_SECONDS, level
 
 
 def record_utterance(frames, *, start_timeout=6.0, max_seconds=12.0, end_silence=0.9,
-                     min_speech=0.25, sensitivity=3.0, calibration_frames=3):
+                     min_speech=0.15, sensitivity=3.0, calibration_frames=3, noise_floor=None):
     """Collect frames from the start of speech to the end. Returns int16 samples, or
     None if nobody spoke within `start_timeout` seconds (or it was only a click).
 
     The first few frames teach it the room's background level (a fan, traffic). It
-    takes the quietest of them, so starting to talk straight away doesn't spoil it."""
-    noise = None
+    takes the quietest of them, so starting to talk straight away doesn't spoil it.
+    If the caller already knows the background level (`noise_floor`, measured before the
+    wake word), that is used instead: the frames right after a beep can hold its echo."""
+    noise = max(noise_floor, 50.0) if noise_floor else None
     calibration = []
     before = deque(maxlen=4)  # a little audio from just before speech started
     collected, speaking = [], False

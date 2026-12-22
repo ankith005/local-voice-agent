@@ -3,12 +3,102 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
-## Unreleased – Voice (phase 2)
-- `python -m agent.voice`: download the voice files and check mic, speech, wake word and
-  speech recognition; `try-voices` to pick a voice; `check wake` recommends a threshold.
-- `python -m agent --voice` (or `--ptt`): wake word → command → spoken answer. Questions,
-  permission requests and lists are spoken and answered by voice.
-- The assistant has a name, Shiro, and can be renamed.
+## v1.0.0 – Jarvis: voice, the desktop app and routines (2026-12-22)
+
+A big step from the text-only v0.1.0, so a new major version: Jarvis hears you, talks back,
+lives on your desktop, and runs your own routines.
+
+### New
+- **The desktop app.** A small glowing Jarvis orb floats above your windows. Click him for a chat
+  window, drag him anywhere, right-click for Sleep/Wake, Start when I sign in, Show log
+  and Quit. A ring around him shows whether he's listening, thinking, speaking or asleep.
+- **Voice.** Say "Hey Jarvis", then a command. He answers out loud, and with the chat
+  closed, what you said and his reply appear as speech bubbles above him. His questions
+  ("May I look inside…?", "Which folder?") are spoken, and you answer by voice, or with
+  buttons in the chat window.
+- **One-click install.** `Install Jarvis.cmd` sets up everything: Python, Ollama, the AI
+  model, the voice files and the shortcuts. `Uninstall Jarvis.cmd` removes him again.
+- **Sleep.** "Go to sleep" turns the microphone off completely until you choose Wake.
+- **Close apps and games:** "close endless space 2", "quit spotify". He asks first, then
+  closes the window the gentle way, like clicking its X.
+- **Meet Jarvis.** Ask "who are you?". Rename him anytime: "call yourself Max".
+- **Voice tools** for tuning: `python -m agent.voice check` tests the microphone, speech,
+  wake word and speech recognition, and `check wake` suggests a sensitivity for your voice.
+
+- **Stop anything:** "leave it", "cancel" or "never mind" ends the whole task, at any step.
+- **Folders by voice:** "the 7th one", names heard a bit wrong ("loadcamp" for loadkom),
+  chains ("android, then loadkom, then web app"), and "open X" inside the folder you're in.
+- **Smoother and nicer app:** cached drawing at 60 fps, no blur effects, a chat window with
+  status, "thinking" dots, suggestions, and clickable answers for spoken questions too.
+
+- **Meet Jarvis:** the assistant is now called Jarvis (matching the "Hey Jarvis" wake word),
+  drawn as a glowing orb with turning rings that speed up when you hover.
+- **Follow-ups:** after a spoken command he asks "Anything else?" and keeps listening;
+  "the same folder" means the one you just used.
+- **Lighter:** hides during full-screen videos and games, fewer frames when idle, and the
+  model leaves the graphics card after 5 idle minutes (`use_gpu: false` keeps it off).
+
+- **Every window counts:** two VS Code windows or several terminals are separate choices, with
+  "All of them"; "close the terminals you opened" closes them with what runs in them.
+- **VS Code already open?** He asks: a new window, add to the current one, or replace.
+- **Hears better:** speech recognition weighs a few readings and knows your app and folder names;
+  saying "Hey Jarvis" twice, when the first is only almost heard, wakes him.
+
+- **Knows what day it is** (and says the time); knows who built him and what he runs on.
+- **"Stop the timer"**, and "go to sleep" understood inside longer sentences.
+
+- **One tab per site:** searching YouTube or Amazon again reuses the tab already showing it;
+  "close the YouTube tabs" closes them (each tab's title is checked first).
+- **Folders:** create a folder, delete one (to the Recycle Bin, after asking), drives like
+  "p-drive", and "open X and do Y" as two steps.
+
+- **Routines.** "Create a routine called morning", give the steps by voice or in one sentence
+  ("…: open YouTube, then set a timer for 25 minutes"), then just say "morning". Steps are
+  ordinary commands, plus "wait 10 seconds". You can also list, show, add to and delete routines.
+- **The routine window.** "Start routine" (or right-click → Routines) shows your routines as a
+  map of steps to edit by hand. Each step says what Jarvis understood, has "if it works" and
+  "if it fails" (go on, stop, ask me, go to step N), and lights up as it runs. A failed step
+  asks what to do instead, and can keep your fix.
+- **A modern routine window.** A canvas you can zoom (Ctrl + wheel, or − / + / Fit) and pan. Cards
+  start in rows that fill the window and can be dragged anywhere (they stay there; ⟲ Tidy puts them
+  back), arrows stick to the cards' edges and follow them; coloured cards (an icon and colour per kind of step), "works /
+  fails" chips, drag ⠿ to reorder, ⧉ to duplicate, (+) on an arrow to insert, long steps shortened
+  with "…" and shown whole in a popup when clicked, dark rounded tooltips, and a glow on the
+  running step.
+- **Routines follow their steps without asking**: folders open straight away, VS Code adds to the
+  open window, "are you sure?" counts as yes (except emptying the Recycle Bin). One step going wrong
+  fails that step, not the whole routine.
+- **Tabs, not new windows**: folders open as a new File Explorer tab, terminals as Windows Terminal tabs.
+- **Jarvis's icon everywhere.** His windows show it in the taskbar (not Python's), the icon ships with
+  him, the installer adds Jarvis and Uninstall shortcuts with it in his folder (a .cmd file can't
+  have its own icon) and the Start menu, gives the folder his icon, and lists him in Settings → Apps.
+- **Daily Launcher modes as routines.** "Import my daily launcher" turns each mode's links, folders,
+  projects (terminal + command + VS Code) and waits into a routine.
+- Steps (and commands) can open links like `steam://…`, files by path (programs ask first),
+  `~` and `%USERPROFILE%` paths, "open a terminal in P:\app" and "run npm start in P:\app"
+  (outside a routine, running a command asks first).
+
+### Fixed along the way
+- Routine terminals opened but never ran their command (npm start): the hidden marker that finds
+  the tab again was a `rem`, which makes cmd ignore the rest of the line. In a routine, VS Code now
+  opens each folder in its own new window (`vscode_in_routines`).
+- Routine cards came out grey on the canvas; they're white now.
+- Clicking a routine (or a card's buttons) could close the whole app: the window replaced the list
+  row or card that was still handling the click. Changes now wait until the click is over. Hard
+  crashes also leave a report in `logs/crash.log`, and window errors go to `logs/jarvis.log`.
+- A long request no longer stops Jarvis ("the prompt is longer than the context length"): the model
+  gets only the tools it needs, has twice the room, and any error is now a spoken "sorry", not a crash.
+- "Where is it?" for an app can be answered with a website ("www.primevideo.com"); "open primevideo.com
+  on Google" opens it; "close the tabs related to Amazon"; "what can you do?"; "uhm" and cut-off words
+  are ignored; an app saved as "name it as work teams" is renamed "work teams".
+- "Open YouTube" no longer opens the site twice when it isn't open yet.
+- **Your name.** "Call me Ankith" and "what's my name?". Jarvis no longer claims you're Jarvis.
+- **Empty the Recycle Bin**, after asking first.
+- "Open the P drive, create a test folder there" (comma or "and") runs as two steps.
+- "Leave it" at the end of a sentence cancels, and nothing queued runs after a cancel.
+- An answer Jarvis can't understand, followed by silence, stops the task instead of guessing.
+- Replies are spoken in full; only long lists are shortened. Emojis aren't read aloud.
+- Permission questions are asked in the same way as everything else (voice or chat).
 
 ## v0.1.0 – Text agent (2026-12-21)
 

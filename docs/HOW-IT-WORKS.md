@@ -60,10 +60,26 @@ They're enforced in code, not by asking the model nicely:
 - **Log:** every action is written to `logs/actions.jsonl`.
 - **Dry run:** `--dry-run` shows what would happen without doing it.
 
+## 5. Typing, voice and windows: same agent, different doors
+The agent's tools never talk to you directly. When they need you, they call one of four
+functions: `confirm` (yes/no), `ask` (a few words), `choose` (pick from a list) and
+`inform` (a message). Whoever runs the agent plugs in its own versions:
+
+- the typed CLI (`python -m agent`) uses `input()` and `print()`;
+- voice (`--voice`) speaks the question and listens for the answer (`agent/voice/loop.py`);
+- the app answers with buttons in the chat window, or by voice if you started by voice.
+
+The app splits into two threads. The **brain** (`agent/app/brain.py`) owns the agent,
+the microphone and the speaker, and reports what happens as events ("heard", "reply",
+"question", "state"). The **window thread** (`agent/app/ui.py`) only draws. Qt widgets
+may only be touched from the window thread, so events cross over through a Qt signal.
+Because the brain doesn't know about windows, it is tested without any (`tests/test_app_brain.py`).
+
 ## Where your data lives
 - `config.yaml`: shared defaults (in git).
 - `config.local.yaml`: your apps, games, paths (not in git).
 - `added.local.yaml`: what the agent added for you, including mode setups (not in git).
 - `permissions.local.yaml`: folders and files it may read (not in git).
 - `teach/`: your notes (not in git).
-- `logs/`: what it did (not in git).
+- `app.local.yaml`: where you left the floating face (not in git).
+- `logs/`: what it did, `jarvis.log` for the app, `install.log` for the installer (not in git).
