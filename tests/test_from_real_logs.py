@@ -826,3 +826,16 @@ def test_what_can_you_do_and_new_modes():
     """21:18:31 'Tell me what can you do on my system.' -> the introduction; 17:42:16 'I want to build a new mode.'"""
     assert fastpath.match("Tell me what can you do on my system", SETTINGS) == ("help", {})
     assert fastpath.match("I want to build a new mode", SETTINGS) == ("open_routines", {})
+
+
+def test_other_ways_of_asking_what_jarvis_does_get_the_help_list():
+    """00:58 (JarvisTest) 'What you do?' went to the model, which listed abilities by itself."""
+    for said in ("What you do?", "what do you do", "What are you?", "what can you do for me",
+                 "what are your features", "what is your purpose"):
+        assert fastpath.match(said, SETTINGS) == ("help", {}), said
+    assert fastpath.match("what are you doing", SETTINGS) != ("help", {})
+
+
+def test_the_model_is_told_to_use_help_and_not_invent_abilities():
+    from agent.tools import SYSTEM_PROMPT
+    assert "call help" in SYSTEM_PROMPT and "Never claim an" in SYSTEM_PROMPT

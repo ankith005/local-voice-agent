@@ -1,4 +1,6 @@
 """The app's layout maths, animation curves and self-install (no Qt needed)."""
+import pytest
+
 from agent.app import look
 from agent.app.__main__ import NEEDS, install_requirements, missing_requirements
 
@@ -139,3 +141,52 @@ def test_model_memory_and_processor_only_options():
     assert LLM(None, "m").keep_alive == "5m"
     assert "num_gpu" not in LLM(None, "m").options
     assert LLM(None, "m", {"use_gpu": False}).options["num_gpu"] == 0
+
+
+def test_bubbles_read_well_over_any_wallpaper():
+    """23 Dec (JarvisTest): the light bubble was hard to read over the wallpaper."""
+    for kind, (background, text, _border) in look.BUBBLE_COLOURS.items():
+        assert look.contrast_ratio(text, background) >= 4.5, kind
+        assert background.startswith("#") and len(background) == 7, "solid, not see-through"
+        assert background in look.bubble_css(kind)
+    assert look.BUBBLE_FONT >= 11
+
+
+def test_thinking_dots_move():
+    assert [look.thinking_text(t) for t in range(5)] == ["Thinking", "Thinking.", "Thinking..", "Thinking...", "Thinking"]
+
+
+def test_icons_fade_out_before_the_square_edge(tmp_path):
+    """23 Dec: the glow reached the icon's edges, so Windows showed it inside a box."""
+    pytest.importorskip("PIL")
+    from PIL import Image
+    from agent.app.icon import write_ico
+    write_ico(tmp_path / "jarvis.ico")
+    for name in ("jarvis.ico", "uninstall.ico"):
+        image = Image.open(tmp_path / name)
+        image.size = (256, 256)
+        rgba = image.convert("RGBA")
+        edge = [rgba.getpixel((x, y))[3] for x in range(256) for y in (0, 1, 254, 255)]
+        edge += [rgba.getpixel((x, y))[3] for y in range(256) for x in (0, 1, 254, 255)]
+        assert max(edge) == 0, name
+        assert rgba.getpixel((128, 128))[3] == 255, name
+
+
+def test_installer_fixes_from_the_first_clean_install():
+    """Batch 1 on a new Windows account (23 Dec)."""
+    from agent.settings import ROOT
+    text = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
+    assert "--source winget" in text and "winget.log" in text               # no Microsoft Store text (#2)
+    assert "pip_progress.py" in text and "pip.log" in text                   # progress while pip works (#3)
+    assert "CloseMainWindow" in text and "never need to open it or sign in" in text   # Ollama's window (#4)
+    assert "agent.voice download --quiet" in text                            # no library warnings (#5)
+    assert "Publisher = 'R.Ankith Rao'" in text and "uninstall.ico" in text  # (#9)
+    assert "Test-Internet" in text and "no internet connection" in text and "--no-index" in text   # (#12)
+    assert "did not match its recorded fingerprint" in text      # a real hash failure still says so
+
+
+def test_uninstaller_offers_to_delete_the_folder_but_never_a_developer_copy():
+    from agent.settings import ROOT
+    text = (ROOT / "scripts" / "uninstall.ps1").read_text(encoding="ascii")
+    assert "Delete it too? [y/N]" in text and "Jarvis settings backup" in text
+    assert "'.git'" in text and "agent\\guardrails.py" in text       # only a real Jarvis folder, not the repo

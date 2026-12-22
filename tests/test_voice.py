@@ -144,3 +144,23 @@ def test_wake_phrase_from_a_built_in_name_or_your_own_model():
     from agent.voice.__main__ import voice_settings
     assert voice_settings({"voice": {"wake_word": "models/wake/hey_jarvis.onnx"}})["wake_phrase"] == "Hey Jarvis"
     assert voice_settings({"voice": {"wake_phrase": "Jarvis"}})["wake_phrase"] == "Jarvis"
+
+
+def test_voice_download_skips_whats_already_here(monkeypatch, capsys, tmp_path):
+    """23 Dec: installing again downloaded the wake word and speech model again."""
+    from agent.voice import __main__ as voice_main
+    monkeypatch.setattr(voice_main, "get_voice", lambda name, folder: True)
+    monkeypatch.setattr(voice_main, "wake_files_present", lambda name: True)
+    monkeypatch.setattr(voice_main, "stt_present", lambda model: True)
+    assert voice_main.download({"voice": {}}, quiet=True) is True
+    out = capsys.readouterr().out
+    assert out.count("(already here)") == 2 and "↓" not in out and "Next:" not in out
+
+
+def test_voice_download_reports_a_failure(monkeypatch, capsys):
+    from agent.voice import __main__ as voice_main
+    monkeypatch.setattr(voice_main, "get_voice", lambda name, folder: False)
+    monkeypatch.setattr(voice_main, "wake_files_present", lambda name: True)
+    monkeypatch.setattr(voice_main, "stt_present", lambda model: True)
+    assert voice_main.download({"voice": {}}) is False
+    assert "missing" in capsys.readouterr().out
