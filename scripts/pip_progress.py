@@ -5,6 +5,7 @@ The installer runs this with the new .venv's Python:
     python scripts/pip_progress.py --total 56 --log logs/pip.log --require-hashes -r requirements.lock
 
 Everything pip prints goes to the log. On screen: "12 of 56 packages, downloading (0:40)".
+With --status FILE (the setup window), the same news goes there as "SUB" and "PCT" lines.
 Exit codes tell the installer what went wrong, so it can say it plainly:
     0  done
     2  no internet
@@ -30,10 +31,11 @@ COUNTED = re.compile(r"^(Collecting|Requirement already satisfied)\b")
 class Progress:
     """What pip has done so far; a ticker prints it every second, even during a long download."""
 
-    def __init__(self, total, out=sys.stdout):
-        self.total, self.out = total, out
+    def __init__(self, total, out=sys.stdout, status=None):
+        self.total, self.out, self.status = total, out, status
         self.done, self.phase, self.start = 0, "downloading", time.time()
         self.running = True
+        self._reported = None
 
     def read(self, line):
         if COUNTED.match(line):
@@ -46,14 +48,41 @@ class Progress:
         count = f"{min(self.done, self.total)} of {self.total} packages" if self.total else f"{self.done} packages"
         return f"      {count}, {self.phase}  ({secs // 60}:{secs % 60:02d})"
 
+    def percent(self):
+        if not self.total:
+            return None
+        share = min(self.done, self.total) / self.total
+        return int(95 if self.phase == "unpacking" else 90 * share)
+
+    def report(self):
+        """For the setup window: only when something changed (the window shows the clock)."""
+        if not self.status:
+            return
+        count = f"{min(self.done, self.total)} of {self.total} packages" if self.total else f"{self.done} packages"
+        news = (f"{count}, {self.phase}", self.percent())
+        if news == self._reported:
+            return
+        self._reported = news
+        lines = [f"SUB\t{news[0]}"] + ([f"PCT\t{news[1]}"] if news[1] is not None else [])
+        write_status(self.status, lines)
+
     def show(self):
         self.out.write("\r" + self.line() + "   ")
         self.out.flush()
+        self.report()
 
     def tick(self):
         while self.running:
             self.show()
             time.sleep(1)
+
+
+def write_status(path, lines):
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("".join(line + "\n" for line in lines))
+    except OSError:
+        pass
 
 
 def outcome(code, text, offline_mode=False):
@@ -70,12 +99,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     ap.add_argument("--total", type=int, default=0)
     ap.add_argument("--log", default="logs/pip.log")
+    ap.add_argument("--status", help="the setup window's status file")
     args, pip_args = ap.parse_known_args(argv)
     cmd = [sys.executable, "-m", "pip", "install", *pip_args, "--disable-pip-version-check",
            "--progress-bar", "off", "--retries", "1", "--timeout", "20"]
     log = Path(args.log)
     log.parent.mkdir(parents=True, exist_ok=True)
-    progress = Progress(args.total)
+    progress = Progress(args.total, status=args.status)
     ticker = threading.Thread(target=progress.tick, daemon=True)
     ticker.start()
     seen = []
