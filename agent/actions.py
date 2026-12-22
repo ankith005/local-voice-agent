@@ -10,6 +10,7 @@ Two safety ideas:
 import difflib
 import json
 import os
+import inspect
 import re
 import subprocess
 import sys
@@ -23,7 +24,8 @@ from pathlib import Path
 
 import yaml
 
-from agent import discover, online, persona, projects
+from agent import discover, online, persona, projects, routines
+from agent.routines import split_steps
 from agent.permissions import Permissions
 from agent.understand import Cancelled
 
@@ -37,10 +39,16 @@ class System:
     """Performs real actions (Windows first; Linux/macOS where easy)."""
 
     dry_run = False
+    explorer_tabs = True     # folders: a new tab in an open File Explorer window (set from agent.explorer_tabs)
+    terminal_tabs = True     # terminals: a new Windows Terminal tab (set from agent.terminal_tabs)
 
     def open(self, target):
         """A URL, steam://, file, folder or program, with whatever Windows uses for it."""
         if sys.platform == "win32":
+            if self.explorer_tabs and os.path.isdir(str(target)):
+                from agent import window_tabs  # noqa: PLC0415
+                if window_tabs.open_in_explorer_tab(target):
+                    return
             os.startfile(target)  # noqa: S606 - target comes from the allowlist
         else:
             opener = "open" if sys.platform == "darwin" else "xdg-open"
@@ -57,6 +65,11 @@ class System:
     def terminal(self, folder, command, title="Agent"):
         """A new terminal window in `folder` running `command`; it stays open. Returns the
         process id, so "close the terminals you opened" can find it again."""
+        if sys.platform == "win32" and self.terminal_tabs:
+            from agent import window_tabs  # noqa: PLC0415
+            pid = window_tabs.terminal_tab(folder, command, title)
+            if pid is not None:
+                return pid or None
         if sys.platform == "win32":
             inner = f"title Jarvis - {title}" + (f" & {command}" if command else "")
             process = subprocess.Popen(["cmd", "/k", inner], cwd=folder,
@@ -164,6 +177,39 @@ class System:
         except Exception:
             return False
 
+    def make_folder(self, path):
+        Path(path).mkdir(parents=False, exist_ok=False)
+
+    def recycle(self, path):
+        """Move a folder to the Recycle Bin (it can be restored from there)."""
+        if sys.platform != "win32":
+            raise OSError("the Recycle Bin is Windows only")
+        quoted = str(path).replace("'", "''")
+        script = ("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::"
+                  f"DeleteDirectory('{quoted}', 'OnlyErrorDialogs', 'SendToRecycleBin')")
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=60)
+        if result.returncode != 0:
+            raise OSError((result.stderr or "the Recycle Bin refused it").strip().splitlines()[-1])
+
+    def empty_recycle_bin(self):
+        """Empty the Recycle Bin on every drive (this can't be undone)."""
+        if sys.platform != "win32":
+            raise OSError("the Recycle Bin is Windows only")
+        result = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                 "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
+                                capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW,
+                                timeout=120)
+        if result.returncode != 0 and result.stderr.strip():
+            raise OSError(result.stderr.strip().splitlines()[-1])
+
+    def close_tabs(self, window, should_close):
+        """Close the tabs in one browser window whose titles `should_close` likes."""
+        from agent import browser_tabs  # noqa: PLC0415
+        if sys.platform != "win32" or not browser_tabs.bring_to_front(window["hwnd"]):
+            return []
+        return browser_tabs.close_tabs(browser_tabs.WindowsKeys(window["hwnd"]), should_close)
+
     def start_apps(self):
         """Every app in the Start menu, Microsoft Store apps included (WhatsApp, Netflix…):
         [{"name", "app_id"}]. Windows only. Opened with shell:AppsFolder\\<app_id>."""
@@ -204,6 +250,7 @@ class DryRunSystem(System):
         self.done = []
         self.apps = apps or []                    # tests: what start_apps() should list
         self.ended = set()                        # tests: processes that have stopped
+        self.tabs = {}                            # tests: {hwnd: [tab titles]} for close_tabs
         self.next_pid = 9000
         self.open_windows = open_windows or []   # tests: what windows.() should list
         self.echo = echo
@@ -239,6 +286,22 @@ class DryRunSystem(System):
     def start_apps(self):
         return list(self.apps)
 
+    def make_folder(self, path):
+        self.record("make folder", str(path))
+
+    def recycle(self, path):
+        self.record("recycle", str(path))
+
+    def empty_recycle_bin(self):
+        self.record("empty recycle bin", "")
+
+    def close_tabs(self, window, should_close):
+        titles = self.tabs.get(window["hwnd"], [window["title"]])
+        closed = [t for t in titles if should_close(t)]
+        self.tabs[window["hwnd"]] = [t for t in titles if t not in closed]
+        self.record("close tabs", f"{window['hwnd']}: {len(closed)}")
+        return closed
+
     def reuse_tab(self, url, words, navigate=True):
         from agent import browser_tabs  # noqa: PLC0415
         if browser_tabs.find_tab(self.open_windows, words):
@@ -265,6 +328,7 @@ class DryRunSystem(System):
 
 
 # ---------------------------------------------------------------- finding names
+
 
 def normalize(text):
     text = str(text).lower().replace(" dot ", ".")
@@ -327,6 +391,20 @@ KIND_WORDS = {"app": "app", "apps": "app", "application": "app", "program": "app
               "game": "game", "games": "game", "site": "site", "sites": "site", "website": "site", "web": "site"}
 VERB = {"app": "Opening", "game": "Launching", "site": "Opening"}
 WEB_ADDRESS = re.compile(r"(https?://)?[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?")
+WEB_ENDINGS = {"com", "in", "org", "net", "io", "ai", "co", "tv", "app", "dev", "me", "live", "gg", "edu", "gov",
+               "uk", "us", "xyz", "info", "so", "to", "fm", "ly", "site", "store", "online", "tech", "cloud"}
+
+
+def website(text):
+    """'www.primevideo.com', 'primevideo dot com', 'https://x.y/z' -> the https:// address; None for
+    'notepad.exe', a path, or anything else that isn't clearly a website."""
+    address = str(text).strip().strip("\"'").lower().replace(" dot ", ".").rstrip("./")
+    if not WEB_ADDRESS.fullmatch(address) or re.match(r"[a-z]:[\\/]", address):
+        return None
+    host = re.sub(r"^https?://", "", address).split("/")[0]
+    if not (address.startswith(("http://", "https://", "www.")) or host.rsplit(".", 1)[-1] in WEB_ENDINGS):
+        return None
+    return address if address.startswith("http") else f"https://{address}"
 
 
 class Tools:
@@ -348,6 +426,9 @@ class Tools:
         self.ask = ask or (lambda question: "")
         self.choose = choose or (lambda question, options: None)
         self.inform = inform or (lambda message: None)  # tell the user what it's doing (spoken in phase 2)
+        self.run_command = None        # set by the Agent: runs one routine step like a spoken command
+        self.on_routine = None         # set by the app: (event, **data) for the routine window
+        self._routine_depth = 0
         self.root = Path(root)
         agent_cfg = settings.get("agent") or {}
         self.added_path = self.root / agent_cfg.get("added_file", "added.local.yaml")
@@ -359,10 +440,40 @@ class Tools:
         self.shortcut_folders = [Path(f) for f in folders] if folders is not None else discover.default_shortcut_folders()
         self.log_path = self.root / agent_cfg.get("log_file", "logs/actions.jsonl")
         self.opened_terminals = []    # [{"pid", "folder", "command"}]: "close the terminals you opened"
+        self.last_site_search = None  # (site, when): "now search for projectors" stays on that site
         self.notes_dir = self.root / agent_cfg.get("notes_folder", "teach")
         self.search_url = agent_cfg.get("search_url", "https://duckduckgo.com/?q={query}")
         self.timers = []
         self.current_folder = None  # last folder opened or listed: "this drive", "here"
+        self._tidy_saved_names()
+        if not self.system.dry_run:
+            self.system.explorer_tabs = agent_cfg.get("explorer_tabs", True)
+            self.system.terminal_tabs = agent_cfg.get("terminal_tabs", True)
+
+    BAD_NAME = re.compile(r"^(?:and\s+)?(?:(?:name|call)\s+it(?:\s+as)?|called|named)\s+(.+)$")
+
+    def _tidy_saved_names(self):
+        """Older versions saved 'add an app and name it as work teams' under the name
+        'name it as work teams'. Rename those to 'work teams', here and in added.local.yaml."""
+        changed = {}
+        for table in KINDS.values():
+            items = self.settings.get(table) or {}
+            for key in list(items):
+                m = self.BAD_NAME.match(str(key))
+                if m and m.group(1) not in items:
+                    items[m.group(1)] = items.pop(key)
+                    changed.setdefault(table, []).append((key, m.group(1)))
+        if not changed or self.system.dry_run or not self.added_path.exists():
+            return
+        try:
+            data = yaml.safe_load(self.added_path.read_text(encoding="utf-8")) or {}
+            for table, pairs in changed.items():
+                for old, new in pairs:
+                    if old in (data.get(table) or {}):
+                        data[table][new] = data[table].pop(old)
+            self._write_added(data)
+        except (OSError, yaml.YAMLError):
+            pass
 
     # -- entry point -------------------------------------------------------------
 
@@ -537,6 +648,8 @@ class Tools:
         path = Path(text)
         if path.is_file():
             return str(path)
+        if not path.exists() and website(text):     # "www.primevideo.com" for an app: open the website
+            return website(text)
         folder = path if path.is_dir() else discover.spoken_folder(text)
         if folder is None:
             return None
@@ -593,6 +706,9 @@ class Tools:
         """A folder from a path, a drive, "downloads", "this", or a name ("android",
         "android/loadkom"). Names are looked for in `inside` (or the current folder) first,
         then in the folders the user allowed. None if not found."""
+        path = str(path).strip().strip("\"'")
+        if path.startswith(("~", "%")):                     # "~/Downloads", "%USERPROFILE%\\Desktop"
+            path = os.path.expandvars(os.path.expanduser(path))
         word = normalize(path).replace("folder", "").strip()
         if word in SPECIAL_FOLDERS:
             return Path.home() / SPECIAL_FOLDERS[word]
@@ -673,6 +789,9 @@ class Tools:
         """Go through folders by numbers until the user opens something or stops."""
         folder = Path(folder)
         self.current_folder = folder
+        if ask_first and self._routine_depth:          # a routine step: just open it
+            self.system.open(str(folder))
+            return Result(f"Opening {folder}.")
         if ask_first:
             options = ["Open it in File Explorer", "Look inside it here", "Open it in VS Code"]
             choice = self.choose(f"Found {folder}. What would you like?", options)
@@ -736,6 +855,7 @@ class Tools:
             if not self.current_folder:
                 return Result("Back from where? Open a folder first.", ok=False)
             return self._navigate(Path(self.current_folder).parent)
+        path = re.sub(r"^\s*(?:called|named)\s+", "", str(path), flags=re.I)          # "the folder called AutoRun"
         folder = self._folder_for(path, inside=inside)
         if not folder or not Path(folder).is_dir():
             name = re.sub(r"\b(?:folder|directory|dir)\b", "", str(path), flags=re.I).strip()
@@ -747,12 +867,64 @@ class Tools:
             return self.current_folder
         return self._folder_for(path)
 
+    def _base_folder(self, inside):
+        if not inside or normalize(inside) in self.HERE_WORDS:
+            return self.current_folder
+        return self._folder_for(inside)
+
+    def tool_create_folder(self, name, inside="", **_):
+        """A new folder inside the one you're in (or `inside`)."""
+        base = self._base_folder(inside)
+        name = re.sub(r"[\\/:*?\"<>|]+", "", str(name)).strip().strip(".")
+        if not base or not Path(base).is_dir():
+            return Result("In which folder? Open it first, or say 'create a folder called tests in Auto Run'.", ok=False)
+        if not name:
+            return Result("What should the new folder be called?", ok=False)
+        if not self.permissions.is_allowed(base) and not self.permissions.request(base, "to create a folder there"):
+            return Result("OK, I won't create it.")
+        target = Path(base) / name
+        if target.exists():
+            return Result(f"There's already a {name} in {base}.", ok=False)
+        self.system.make_folder(target)
+        self.current_folder = Path(base)
+        return Result(f"Created the folder {name} in {base}.")
+
+    def tool_delete_folder(self, name, inside="", **_):
+        """Move a folder inside the one you're in (or `inside`) to the Recycle Bin, after asking."""
+        base = self._base_folder(inside)
+        if not base or not Path(base).is_dir():
+            return Result("In which folder? Open it first, or say 'delete the tests folder in Auto Run'.", ok=False)
+        if not self.permissions.is_allowed(base):
+            return Result(f"I'm not allowed in {base}, so I won't delete anything there.", ok=False)
+        self.current_folder = Path(base)
+        target = self._child_folder(re.sub(r"\s*folder$", "", str(name), flags=re.I))
+        if target is None:
+            return Result(f"I don't see a folder like '{name}' in {base}.", ok=False)
+        if Path(target).parent == Path(target) or Path(target) == Path.home():
+            return Result("I won't delete a whole drive or your home folder.", ok=False)
+        if not self.confirm(f"Move the folder {target.name} in {base} to the Recycle Bin?"):
+            return Result("OK, I'll leave it.")
+        try:
+            self.system.recycle(target)
+        except OSError as e:
+            return Result(f"I couldn't delete it: {e}", ok=False)
+        return Result(f"Moved {target.name} to the Recycle Bin. You can restore it from there.")
+
+    def select_folder(self, path):
+        """Go to a folder without asking what to do there (the first half of 'open X and do Y')."""
+        path = re.sub(r"^\s*(?:called|named)\s+", "", str(path), flags=re.I)
+        folder = self._folder_for(path)
+        if not folder or not Path(folder).is_dir():
+            return Result(f"I couldn't find '{path}'.", ok=False)
+        self.current_folder = Path(folder)
+        return Result(f"In {folder}.")
+
     def tool_open_folder_in(self, path="this", app="vscode", **_):
         """Open a folder straight in VS Code, File Explorer or a terminal ("open the same folder
         in VS Code", "open android in explorer")."""
         folder = self._here_or(path)
         if not folder or not Path(folder).is_dir():
-            return Result("Which folder? Say 'open android folder' first, or give a path.", ok=False)
+            return Result("Which folder? Open a folder first, or give its path.", ok=False)
         self.current_folder = Path(folder)
         which = normalize(app)
         if "terminal" in which or which in {"cmd", "command prompt", "powershell"}:
@@ -768,7 +940,10 @@ class Tools:
         if folder is None and (not path or normalize(path) in self.HERE_WORDS):
             folder = Path.home()
         if not folder or not Path(folder).is_dir():
-            return Result("Which folder? Say 'open android folder' first, or give a path.", ok=False)
+            return Result("Which folder? Open a folder first, or give its path.", ok=False)
+        if command and not self._routine_depth and \
+                not self.confirm(f"Run '{command}' in a terminal in {folder}?"):     # routines: you wrote it
+            return Result("OK, I didn't run it.", data={"cancelled": True})
         self.current_folder = Path(folder)
         self._terminal(folder, command or "", Path(folder).name)
         return Result(f"Opened a terminal in {folder}" + (f" running {command}." if command else "."))
@@ -780,6 +955,8 @@ class Tools:
         """Open a folder in VS Code. If VS Code is already open, ask: a new window, added to the
         current window (as another folder in its sidebar), or replacing what's open."""
         mode = (self.settings.get("agent") or {}).get("vscode_open", "ask")      # ask | new | add | replace
+        if mode == "ask" and self._routine_depth:     # a routine: no questions, its own new window
+            mode = (self.settings.get("agent") or {}).get("vscode_in_routines", "new")
         flag = {"new": "-n", "add": "-a", "replace": "-r"}.get(mode, "")
         if not flag:
             try:
@@ -808,7 +985,7 @@ class Tools:
         """Start a project with its usual command ("run this", "run the backend")."""
         folder = self._here_or(path)
         if not folder or not Path(folder).is_dir():
-            return Result("Which project? Say 'open android folder' and go to it first, or give its name.", ok=False)
+            return Result("Which project? Open its folder first, or give its name.", ok=False)
         folder = Path(folder)
         self.current_folder = folder
         readable = self.permissions.request_folder_or_files(folder, "to see how the project starts")
@@ -1154,6 +1331,9 @@ class Tools:
         return False
 
     def tool_open_website(self, site, search=None, **_):
+        if search and website(search) and (normalize(site) in self.BROWSER_WORDS or normalize(site) == "google"):
+            self._show_page(website(search), normalize(site))      # "open primevideo.com on Google"
+            return Result(f"Opening {re.sub(r'^https?://', '', website(search))}.")
         if search and str(search).strip():
             searches = {**self.SITE_SEARCH, **(self.settings.get("site_search") or {})}
             if normalize(site) in self.BROWSER_WORDS:      # "search teams in chrome": a web search
@@ -1168,11 +1348,14 @@ class Tools:
             query = str(search).strip()
             url = template.format(q=urllib.parse.quote_plus(query) if "{q}" in template else query)
             same = self._show_page(url, key)
+            self.last_site_search = (key, time.time())
             return Result(f"Searching {key} for {query}" + (" in the same tab." if same else "."))
         from agent import browser_tabs  # noqa: PLC0415
         key = lookup(site, self.settings["sites"])
-        if key and normalize(key) in browser_tabs.SITE_TITLES and self._show_page(self.settings["sites"][key], key,
-                                                                                    navigate=False):
+        words = browser_tabs.SITE_TITLES.get(normalize(key)) if key else None
+        # only look for its tab here: opening it is _open_item's job (it used to open twice)
+        if words and (self.settings.get("agent") or {}).get("reuse_browser_tab", True) and \
+                self.system.reuse_tab(self.settings["sites"][key], words, navigate=False):
             return Result(f"{key} is already open; I brought it to the front.")
         return self._open_item("site", site)
 
@@ -1277,6 +1460,48 @@ class Tools:
         what = chosen[0]["title"] if len(chosen) == 1 else f"{closed} {label} windows"
         return Result(f"Closing {what}. If something asks to save, answer it there.")
 
+    BROWSER_PROCESSES = {"chrome": {"chrome"}, "google chrome": {"chrome"}, "edge": {"msedge"},
+                         "microsoft edge": {"msedge"}, "brave": {"brave"}, "firefox": {"firefox"}}
+
+    def tool_close_tabs(self, site="", browser="", keep="", **_):
+        """Close the browser tabs showing a site ("close the YouTube tabs in Chrome"), or all but
+        some ("close all tabs except YouTube"). Each tab is checked by its title before closing."""
+        from agent import browser_tabs  # noqa: PLC0415
+        if str(keep).strip() == "?":                       # "except for…" and then nothing: ask
+            keep = self.ask("Close all the tabs except which ones?") or ""
+            if not normalize(keep):
+                return Result("OK, I'll leave the tabs alone.")
+        site, keep, browser = normalize(site), normalize(keep), normalize(browser)
+        if not site and not keep:
+            return Result("Which tabs? For example: 'close the YouTube tabs'.", ok=False)
+        processes = self.BROWSER_PROCESSES.get(browser, browser_tabs.BROWSERS)
+        try:
+            windows = [w for w in self.system.windows() if w["process"].lower() in processes and w.get("hwnd")]
+        except Exception as e:
+            return Result(f"I couldn't see the browser windows ({e}).", ok=False)
+        where = browser.title() if browser else "your browser"
+        if not windows:
+            return Result(f"I don't see {where} open.", ok=False)
+        words = browser_tabs.SITE_TITLES.get(site, [site]) if site else []
+        keep_words = browser_tabs.SITE_TITLES.get(keep, [keep]) if keep else []
+
+        def should_close(title):
+            page = browser_tabs.tab_title(title).lower()
+            if keep_words:
+                return not any(k in page for k in keep_words)
+            return any(word in page for word in words)
+
+        question = (f"Close all the tabs in {where} except {keep}?" if keep_words else
+                    f"Close the {site} tabs in {where}? I'll go through the tabs to find them.")
+        if not self.confirm(question):
+            return Result("OK, I'll leave the tabs alone.")
+        closed = []
+        for window in windows:
+            closed += self.system.close_tabs(window, should_close)
+        if not closed:
+            return Result(f"I didn't find any {site or 'other'} tabs in {where}.")
+        return Result(f"Closed {len(closed)} tab{'s' if len(closed) != 1 else ''}.")
+
     def tool_play_video(self, query, **_):
         """Play the top YouTube result. Finding it means reading YouTube's page, so ask first."""
         query = str(query).strip()
@@ -1357,6 +1582,400 @@ class Tools:
             return Result(online.format_weather(where["name"], report), info=True)
         except Exception as e:
             return Result(f"I couldn't get the weather ({e}).", ok=False)
+
+    def tool_open_link(self, target, **_):
+        """steam://rungameid/730, spotify:, ms-settings:… : whatever Windows opens for that link."""
+        target = str(target).strip().strip("\"'")
+        if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+:", target):
+            return Result(f"'{target}' isn't a link I can open.", ok=False)
+        self.system.open(target)
+        return Result(f"Opening {target}.")
+
+    def tool_import_daily_launcher(self, path="", **_):
+        """Daily Launcher's modes (config.json) -> routines, after showing what will come in."""
+        from agent import daily_launcher  # noqa: PLC0415
+        config = daily_launcher.find_config(self.settings, path or None)
+        if config is None:
+            answer = (self.ask("Where's your Daily Launcher folder? (the one with config.json)") or "").strip()
+            config = daily_launcher.find_config({}, answer) if answer else None
+            if config is None:
+                return Result("I couldn't find Daily Launcher's config.json there.", ok=False)
+        try:
+            found, notes = daily_launcher.to_routines(daily_launcher.load(config))
+        except (OSError, ValueError) as e:
+            return Result(f"I couldn't read {config} ({e}).", ok=False)
+        if not found:
+            return Result(f"There are no modes in {config} I can bring in.", ok=False)
+        have = self._routines()
+        listing = ", ".join(f"{name} ({len(steps)} step{'s' if len(steps) != 1 else ''})"
+                            + (" (replaces yours)" if lookup(name, have) == name else "") for name, steps in found.items())
+        if not self.confirm(f"Found {len(found)} in Daily Launcher: {listing}. Bring them in as routines?"):
+            return Result("OK, I left them in Daily Launcher.")
+        saved = []
+        for name, steps in found.items():
+            label, _ = self.save_routine(name, steps)
+            if label:
+                saved.append(label)
+        self._notify_routine("saved", name="")
+        text = f"Brought in {len(saved)} routine{'s' if len(saved) != 1 else ''}: {', '.join(saved)}."
+        if notes:
+            text += " Left out: " + "; ".join(notes[:3]) + "."
+        return Result(text + " Say a name to run one, or 'start routine' to see and edit them.")
+
+    def tool_open_file(self, path, **_):
+        """Open a file with whatever Windows uses for it. Programs and scripts ask first."""
+        target = Path(os.path.expandvars(str(path).strip().strip("\"'"))).expanduser()
+        for _ in range(2):
+            if target.is_file():
+                break
+            answer = (self.ask(f"I can't find the file {target}. What's its full path? (or say 'cancel')") or "")
+            answer = answer.strip().strip("\"'")
+            if not answer:
+                return Result(f"I couldn't find {target}.", ok=False)
+            target = Path(os.path.expandvars(answer)).expanduser()
+        else:
+            if not target.is_file():
+                return Result(f"I couldn't find {target}.", ok=False)
+        if target.suffix.lower() in self.RUNNABLE and not self.confirm(f"{target.name} is a program. Run it?"):
+            return Result(f"OK, I didn't run {target.name}.", data={"cancelled": True})
+        self.system.open(str(target))
+        return Result(f"Opening {target.name}.")
+
+    def tool_empty_recycle_bin(self, **_):
+        if not self.confirm("Empty the Recycle Bin? Everything in it will be gone for good."):
+            return Result("OK, I left the Recycle Bin alone.", data={"cancelled": True})
+        try:
+            self.system.empty_recycle_bin()
+        except OSError as e:
+            return Result(f"I couldn't empty the Recycle Bin ({e}).", ok=False)
+        return Result("Emptied the Recycle Bin.")
+
+    def tool_set_user_name(self, name, **_):
+        """"call me Ankit": remembered in added.local.yaml. Spelled like the creator's name when it sounds the same."""
+        new = " ".join(re.sub(r"[^\w\s'.-]", " ", str(name)).split()).strip(".'- ")[:40]
+        if not new:
+            return Result("What should I call you?", ok=False)
+        if new.lower() in {persona.name(self.settings).lower(), persona.DEFAULT_NAME.lower()}:
+            return Result(f"That's my name! What should I call you?", ok=False)
+        for word in re.findall(r"[A-Za-z]{3,}", persona.creator(self.settings)):   # "Ankit" -> "Ankith"
+            if " " not in new and discover.similarity(new.lower(), word.lower(), by_sound=True) >= 0.8:
+                new = word
+                break
+        new = new[0].upper() + new[1:]
+        self.settings.setdefault("assistant", {})["user"] = new
+        self._save("assistant", "user", new)
+        return Result(f"Nice to meet you, {new}. I'll call you that from now on.")
+
+    def tool_user_name(self, **_):
+        who = persona.user(self.settings)
+        if who:
+            return Result(f"You're {who}.")
+        return Result("I don't know your name yet. Say 'call me' and your name, and I'll remember it.")
+
+    # -- routines: your own named lists of commands (see agent/routines.py) -----------------
+    def _routines(self):
+        return self.settings.setdefault("routines", {})
+
+    @staticmethod
+    def _routine_label(name):
+        words = [w for w in normalize(name).split() if w not in {"routine", "routines", "called", "named"}]
+        return " ".join(w.capitalize() for w in words)
+
+    def _routine_key(self, name):
+        return lookup(self._routine_label(name) or str(name), self._routines())
+
+    def _notify_routine(self, event, **data):
+        if self.on_routine:            # the app: opens the routine window and lights up each step
+            try:
+                self.on_routine(event, **data)
+            except Exception:          # the window must never stop the routine
+                pass
+
+    def _ask_step(self, question):
+        """Ask for a step. Steps ARE commands, so "open YouTube" must not be taken as a new command."""
+        try:
+            if "commands_ok" in inspect.signature(self.ask).parameters:
+                return self.ask(question, commands_ok=True)
+        except (TypeError, ValueError):
+            pass
+        return self.ask(question)
+
+    def _collect_steps(self, label, have=0):
+        steps = []
+        while len(steps) + have < routines.MAX_STEPS:
+            first = not steps and not have
+            answer = (self._ask_step(
+                f"What's the first step of {label}? Say a command, like 'open YouTube'." if first else
+                "Next step? Or say 'done'.") or "").strip()
+            if not answer or routines.DONE.match(answer):
+                break
+            for step in split_steps(answer):
+                meaning, warning = routines.describe(step, self.settings)
+                steps.append(step)
+                if warning:                # say what he'll need, while it's fresh
+                    self.inform(f"Step {len(steps) + have}: {meaning} {warning}")
+        return steps
+
+    def _check_steps(self, label, steps):
+        """Steps that would start this same routine again are dropped (no endless loops)."""
+        from agent import fastpath  # noqa: PLC0415 (fastpath imports this module)
+        keep = []
+        for step in steps:
+            text = step["do"] if isinstance(step, dict) else str(step).strip()
+            quick = fastpath.match(text, self.settings)
+            if quick and quick[0] == "run_routine" and self._routine_label(quick[1].get("name", "")) == label:
+                continue
+            keep.append(step)
+        return keep
+
+    @staticmethod
+    def _describe_steps(steps):
+        return "; ".join(f"{n}. {s['do']}" for n, s in enumerate(routines.steps_of(steps), 1))
+
+    def save_routine(self, name, steps, old_name=None):
+        """Save from the routine window (or a tool). Returns (label, steps) or (None, reason)."""
+        label = self._routine_label(name)
+        if not label:
+            return None, "Give the routine a name."
+        steps = routines.steps_of(self._check_steps(label, routines.steps_of(steps)))[:routines.MAX_STEPS]
+        if not steps:
+            return None, "Add at least one step."
+        data = routines.for_saving(steps)
+        table = self._routines()
+        if old_name and old_name != label and old_name in table:
+            self._forget_routine(old_name)
+        table[label] = data
+        self._save("routines", label, data)
+        return label, steps
+
+    def _forget_routine(self, key):
+        self._routines().pop(key, None)
+        if self.system.dry_run:
+            self.system.record("forget", f"routines: {key}")
+        else:
+            data = (yaml.safe_load(self.added_path.read_text(encoding="utf-8")) or {}) if self.added_path.exists() else {}
+            (data.get("routines") or {}).pop(key, None)
+            self._write_added(data)
+
+    def tool_open_routines(self, name="", **_):
+        """"start routine", "edit my morning routine": the routine window (in the app)."""
+        key = self._routine_key(name) if name else None
+        if self.on_routine:
+            self._notify_routine("open", name=key or self._routine_label(name) or "")
+            if key:
+                return Result(f"Here's your {key} routine. Change any step, then press Save or Run.")
+            if name:
+                return Result(f"Here's a new {self._routine_label(name)} routine. Add the steps, then Save.")
+            return Result("Here are your routines. Pick one, or make a new one.")
+        if key:                                         # no window (typing in a terminal): read it out
+            return self.tool_show_routine(key)
+        return self.tool_create_routine(name)
+
+    def tool_create_routine(self, name="", steps=None, **_):
+        label = self._routine_label(name or "")
+        if not label:
+            label = self._routine_label(self.ask("What should I call the routine?") or "")
+            if not label:
+                return Result("OK, no routine then.", ok=False)
+        table = self._routines()
+        old = lookup(label, table)
+        if old and normalize(old) == normalize(label) and \
+                not self.confirm(f"You already have a {old} routine. Replace it?"):
+            return Result(f"OK, I kept your {old} routine. Say 'add … to {old.lower()} routine' to add steps.")
+        if isinstance(steps, str):
+            steps = split_steps(steps)
+        steps = [s for s in (steps or []) if str(s).strip()] or self._collect_steps(label)
+        label, saved = self.save_routine(label, steps)
+        if not label:
+            return Result(f"No steps, so no {self._routine_label(name) or 'new'} routine yet.", ok=False)
+        self._notify_routine("saved", name=label)
+        summary = f"Saved your {label} routine: {self._describe_steps(saved)}."
+        if self.confirm(f"{summary} Run it now?"):
+            ran = self.tool_run_routine(label)
+            return Result(f"Saved it. {ran.text}", ok=ran.ok, info=ran.info, data=ran.data)
+        return Result(f"{summary} Say '{label.lower()}' or 'start {label.lower()} routine' to run it.")
+
+    def tool_run_routine(self, name, **_):
+        key = self._routine_key(name)
+        if not key:
+            label = self._routine_label(name) or "that"
+            if self.confirm(f"I don't have a {label} routine yet. Want to make one now?"):
+                return self.tool_create_routine(label)
+            return Result(f"OK. Say 'create a routine called {label.lower()}' whenever you like.", ok=False)
+        if self._routine_depth >= 2:
+            return Result(f"I won't start {key} from inside another routine that deep.", ok=False)
+        steps = routines.steps_of(self._routines()[key])
+        self.inform(f"Starting your {key} routine.")
+        self._notify_routine("start", name=key, steps=steps)
+        said, failed, planned, changed = [], [], [], False
+        index, runs = 0, 0
+        self._routine_depth += 1
+        asking = self.confirm
+        if self._routine_depth == 1:
+            self._real_confirm = asking
+            # you wrote these steps, so they run without "are you sure?" questions. Only something
+            # that can't be undone (emptying the Recycle Bin) still asks.
+            self.confirm = lambda q: True if "for good" not in str(q) else asking(q)
+        try:
+            while index is not None and index < len(steps) and runs < routines.MAX_RUNS:
+                runs += 1
+                step = steps[index]
+                self._notify_routine("step", name=key, index=index, status="running")
+                ok, reply = self._run_one(step["do"])
+                if reply.get("cancelled"):
+                    self._notify_routine("step", name=key, index=index, status="stopped")
+                    return Result(f"Stopped the {key} routine at step {index + 1}.", data={"cancelled": True})
+                if ok and reply.get("say"):
+                    said.append(reply["say"])
+                self._notify_routine("step", name=key, index=index, status="done" if ok else "failed",
+                                     text=reply.get("text", ""))
+                where = routines.after(steps, index, ok)
+                if where == "ask":
+                    where, fixed = self._step_failed(key, steps, index, reply.get("text", ""))
+                    if fixed:
+                        steps[index]["do"], changed = fixed, True
+                    if not fixed:
+                        failed.append(f"step {index + 1}, '{step['do']}' ({reply.get('text', '')})")
+                elif not ok and where is None and index + 1 < len(steps) or \
+                        not ok and step["if_failed"] == "stop":           # "if it fails: stop"
+                    self._notify_routine("end", name=key, stopped=True)
+                    return Result(f"Stopped the {key} routine: step {index + 1}, '{step['do']}', didn't work "
+                                  f"({reply.get('text', '').rstrip('.')}).", ok=False)
+                elif not ok and where is not None and where != "stop":   # you planned for this
+                    planned.append(f"step {index + 1} didn't work, so I " +
+                                   (f"went to step {where + 1}" if where != index + 1 else "went on"))
+                if where == "stop":
+                    self._notify_routine("end", name=key, stopped=True)
+                    return Result(f"Stopped the {key} routine after step {index + 1}.", data={"cancelled": True})
+                index = where
+        except Cancelled:
+            self._notify_routine("end", name=key, stopped=True)
+            return Result(f"Stopped the {key} routine.", data={"cancelled": True})
+        finally:
+            self._routine_depth -= 1
+            if self._routine_depth == 0:
+                self.confirm = asking
+        if changed:
+            self.save_routine(key, steps)
+        self._notify_routine("end", name=key, stopped=False)
+        text = f"Done with your {key} routine."
+        if said:
+            text += " " + " ".join(said)
+        planned, failed = list(dict.fromkeys(planned)), list(dict.fromkeys(failed))   # once each, in a loop too
+        if planned:
+            notes = "; ".join(planned[:3])
+            text += " (" + notes[0].upper() + notes[1:] + ".)"
+        if failed:
+            text += " These didn't work: " + "; ".join(failed[:3]) + "."
+        if runs >= routines.MAX_RUNS:
+            text += " I stopped it there because it kept going round in a loop."
+        return Result(text, ok=not failed, data={"steps": len(steps), "failed": len(failed)})
+
+    def _run_one(self, text):
+        """Run one step. (ok, {"text", "say", "cancelled"})."""
+        wait = routines.WAIT.match(text)
+        if wait:
+            seconds = float(wait.group(1)) * (60 if wait.group(2).lower().startswith("m") else 1)
+            if self.system.dry_run:
+                self.system.record("wait", f"{seconds:g}s")
+            else:
+                time.sleep(min(seconds, 600))
+            return True, {"text": f"Waited {seconds:g}s."}
+        try:
+            reply = self._run_step(text)
+        except Cancelled:
+            raise
+        except Exception as e:                 # one step going wrong is that step failing, not the routine
+            return False, {"text": f"something went wrong ({e})"}
+        actions = list(getattr(reply, "actions", []) or [])
+        cancelled = any(r.data.get("cancelled") for _, _, r in actions) or reply.text == "OK, I've stopped that."
+        ok = all(r.ok for _, _, r in actions) if actions else bool(reply.text)
+        say = reply.text if (getattr(reply, "route", "") == "model" and not actions) or \
+            any(r.info for _, _, r in actions) else ""
+        return ok, {"text": reply.text, "say": say, "cancelled": cancelled}
+
+    def _step_failed(self, key, steps, index, why):
+        """A step didn't work: ask for another command (and offer to keep it), skip, or stop.
+        Returns (where next, the command that fixed it or None)."""
+        step = steps[index]["do"]
+        question = (f"Step {index + 1} of {key}, '{step}', didn't work" + (f": {why.rstrip('.')}" if why else "") +
+                    ". What should I do instead? Say a command, 'skip' to go on, or 'stop'.")
+        for _ in range(2):
+            answer = (self._ask_step(question) or "").strip()
+            if not answer or routines.SKIP.match(answer):
+                return (index + 1 if index + 1 < len(steps) else None), None
+            if routines.DONE.match(answer) or re.fullmatch(r"\W*stop(?: (?:it|here|the routine))?\W*", answer, re.I):
+                return "stop", None
+            ok, reply = self._run_one(answer)
+            if reply.get("cancelled"):
+                return "stop", None
+            if ok:
+                self._notify_routine("step", name=key, index=index, status="done", text=reply.get("text", ""))
+                ask = getattr(self, "_real_confirm", None) or self.confirm      # you're answering: really ask
+                fixed = answer if ask(f"That worked. Use '{answer}' for step {index + 1} from now on?") else None
+                return (index + 1 if index + 1 < len(steps) else None), fixed
+            question = f"That didn't work either ({reply.get('text', '')}). Another command, 'skip', or 'stop'?"
+        return (index + 1 if index + 1 < len(steps) else None), None
+
+    def _run_step(self, step):
+        if self.run_command:
+            return self.run_command(step)
+        from agent import fastpath  # noqa: PLC0415
+        quick = fastpath.match(step, self.settings)          # no agent (tests, benchmark): fast path only
+        if not quick:
+            result = Result(f"I didn't understand '{step}'.", ok=False)
+            return type("Reply", (), {"text": result.text, "actions": [("?", {}, result)], "route": "fast"})()
+        result = self.call(*quick)
+        return type("Reply", (), {"text": result.text, "actions": [(quick[0], quick[1], result)], "route": "fast"})()
+
+    def tool_list_routines(self, **_):
+        table = self._routines()
+        if not table:
+            return Result("You don't have any routines yet. Try 'create a routine called morning'.")
+        names = list(table)
+        return Result(f"You have {len(names)} routine{'s' if len(names) != 1 else ''}: {', '.join(names)}.")
+
+    def tool_show_routine(self, name, **_):
+        key = self._routine_key(name)
+        if not key:
+            return Result(f"I don't have a {self._routine_label(name) or name} routine.", ok=False)
+        self._notify_routine("open", name=key)
+        return Result(f"Your {key} routine: {self._describe_steps(self._routines()[key])}.", info=True)
+
+    def tool_add_to_routine(self, name, steps=None, **_):
+        key = self._routine_key(name)
+        if not key:
+            return self.tool_create_routine(name, steps)
+        current = routines.steps_of(self._routines()[key])
+        if isinstance(steps, str):
+            steps = split_steps(steps)
+        new = [str(s).strip() for s in (steps or []) if str(s).strip()] or self._collect_steps(key, have=len(current))
+        new = self._check_steps(key, new)[:max(0, routines.MAX_STEPS - len(current))]
+        if not new:
+            return Result(f"Nothing added to {key}.", ok=False)
+        _, saved = self.save_routine(key, current + new)
+        self._notify_routine("saved", name=key)
+        return Result(f"Added to your {key} routine. It's now: {self._describe_steps(saved)}.")
+
+    def tool_delete_routine(self, name, **_):
+        key = self._routine_key(name)
+        if not key:
+            return Result(f"I don't have a {self._routine_label(name) or name} routine.", ok=False)
+        if not self.confirm(f"Delete your {key} routine?"):
+            return Result(f"OK, I kept {key}.", data={"cancelled": True})
+        self._forget_routine(key)
+        self._notify_routine("saved", name="")
+        return Result(f"Deleted the {key} routine.")
+
+    def tool_help(self, **_):
+        """What Jarvis can do, in a few spoken lines (and with examples on screen)."""
+        return Result("Here's what I can do on this PC. Open and close apps, games, websites and folders, like "
+                      "'open YouTube' or 'close Notepad'. Search sites: 'search Amazon for bedsheets'. Play videos: "
+                      "'play Believer on YouTube'. Close browser tabs: 'close the YouTube tabs in Chrome'. Work with "
+                      "folders: 'open the P drive', 'create a test folder here', 'open it in VS Code'. Run projects "
+                      "and terminals. Timers, the time, the weather and the news, asking before I go online. And "
+                      "routines: say 'start routine' to make your own list of steps, then just say its name.",
+                      info=True)
 
     def tool_who_made_you(self, **_):
         return Result(persona.made_by(self.settings))

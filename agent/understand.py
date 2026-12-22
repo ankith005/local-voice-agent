@@ -27,8 +27,14 @@ ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth
             "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "last": -1}
 
 
+CANCEL_AT_END = re.compile(r"\b(?:leave it|forget it|forget about it|never ?mind|cancel(?: it| that| this)?|"
+                           r"stop it|skip it|drop it)\W*$", re.I)
+
+
 def is_cancel(text):
-    return bool(CANCEL.match(str(text or "")))
+    """'leave it', 'cancel', and short sentences that end that way ("Don't search, leave it.")."""
+    text = str(text or "")
+    return bool(CANCEL.match(text)) or (len(text.split()) <= 7 and bool(CANCEL_AT_END.search(text)))
 
 
 def _words(text):

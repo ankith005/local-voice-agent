@@ -14,6 +14,12 @@
 # You can also point a mode at any command or link, e.g. Daily Launcher
 # (see docs/daily-launcher.md) or a Steam library:
 modes: {}
+
+# Routines: things you'd say to Jarvis, run in order when you say the routine's name.
+# Easiest made by voice ("create a routine called morning"); they're saved in added.local.yaml.
+# routines:
+#   Morning:
+#     steps: [open YouTube, wait 5 seconds, "what's the weather in Hyderabad", set a timer for 25 minutes]
 #  Work: 'node "P:\Personal project\daily-launcher\launcher.js" --mode Work'
 #  Games: steam://open/games
 

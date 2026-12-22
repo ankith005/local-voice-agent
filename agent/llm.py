@@ -35,7 +35,7 @@ class LLM:
         llm_cfg = llm_cfg or {}
         self.client = client
         self.model = model
-        self.options = {"num_ctx": llm_cfg.get("context_tokens", 4096), "temperature": llm_cfg.get("temperature", 0)}
+        self.options = {"num_ctx": int(llm_cfg.get("context_tokens", 8192)), "temperature": llm_cfg.get("temperature", 0)}
         if llm_cfg.get("use_gpu", True) is False:   # run on the processor: frees the graphics card, but slower
             self.options["num_gpu"] = 0
         self.keep_alive = llm_cfg.get("keep_alive", "5m")
@@ -52,6 +52,9 @@ class LLM:
         except Exception as e:  # model doesn't support the think switch: retry without it
             if self.think_off and "think" in str(e).lower():
                 self.think_off = False
+                return self.chat(messages, tools)
+            if "context length" in str(e).lower() and self.options["num_ctx"] < 16384:
+                self.options["num_ctx"] = min(self.options["num_ctx"] * 2, 16384)   # the prompt didn't fit
                 return self.chat(messages, tools)
             raise
         return resp, time.perf_counter() - start

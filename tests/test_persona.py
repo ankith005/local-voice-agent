@@ -16,7 +16,7 @@ def test_a_renamed_assistant_skips_the_movie_story(settings):
     settings["assistant"] = {"name": "Max"}
     assert persona.introduction(settings).startswith("I'm Max") and "suit" not in persona.introduction(settings)
     lines = persona.prompt_lines(settings)
-    assert lines[0] == "Your name is Max." and "not made by Anthropic" in lines[1] and len(lines) == 2
+    assert lines[0] == "Your name is Max." and "not made by Anthropic" in lines[1] and len(lines) == 3
 
 
 def test_rename_asks_saves_and_can_go_back(settings, tmp_path):

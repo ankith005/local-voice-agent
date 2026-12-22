@@ -116,7 +116,7 @@ def clean_location(text):
     text = str(text).strip().strip('"').strip("'").strip()
     text = re.sub(r"[\s.!?,;]+$", "", text)                    # "Go with P." -> "Go with P"
     text = LEADING_WORDS.sub("", text).strip().strip('"').strip("'")
-    m = re.fullmatch(r"([a-zA-Z])\s*:?\s*(?:drive)?\s*[\\/]?", text)  # "P:", "P drive", "P: drive"
+    m = re.fullmatch(r"([a-zA-Z])[\s:-]*(?:driv(?:e|en|es)?)?\s*[\\/]?", text, re.I)  # "P:", "P drive", "p-drive", "pdriven"
     if m:
         return f"{m.group(1).upper()}:\\"
     return text  # a path, or a spoken path like "p drive personal project" (see spoken_folder)

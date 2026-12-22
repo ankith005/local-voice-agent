@@ -146,15 +146,16 @@ else { Ok 'voice ready' }
 
 # ------------------------------------------------------------------ 6. Icon and shortcuts
 Step 6 'App icon and shortcuts'
-& $VenvPy -m agent.app --make-icon | Out-Null
 $Icon = Join-Path $Root 'assets\jarvis.ico'
-function New-Shortcut($path) {
+if (-not (Test-Path $Icon)) { & $VenvPy -m agent.app --make-icon | Out-Null }     # shipped; drawn only if missing
+if (-not (Test-Path $Icon)) { Warn 'could not draw the app icon; shortcuts will use a plain one' }
+function New-Shortcut($path, $target = $VenvPyw, $arguments = '-m agent.app', $description = 'Jarvis, your local voice assistant') {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-    $s.TargetPath = $VenvPyw
-    $s.Arguments = '-m agent.app'
+    $s.TargetPath = $target
+    $s.Arguments = $arguments
     $s.WorkingDirectory = $Root
     if (Test-Path $Icon) { $s.IconLocation = "$Icon,0" }
-    $s.Description = 'Jarvis, your local voice assistant'
+    $s.Description = $description
     $s.Save()
 }
 $StartupDir = [Environment]::GetFolderPath('Startup')
@@ -167,6 +168,39 @@ New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Jarvis.lnk')
 New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis.lnk')
 New-Shortcut (Join-Path $StartupDir 'Jarvis.lnk')
 Ok 'Start menu, Desktop, and start at sign-in'
+
+# With icons in this folder too (.cmd files can't have their own icon, so these shortcuts do)
+$Uninstaller = Join-Path $Root 'Uninstall Jarvis.cmd'
+$Cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+New-Shortcut (Join-Path $Root 'Jarvis.lnk')
+New-Shortcut (Join-Path $Root 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis'
+New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis'
+# the folder itself shows the Jarvis icon
+try {
+    $Ini = Join-Path $Root 'desktop.ini'
+    if (Test-Path $Ini) { attrib -s -h $Ini }
+    Set-Content -Path $Ini -Encoding Unicode -Value "[.ShellClassInfo]`r`nIconResource=assets\jarvis.ico,0`r`nInfoTip=Jarvis, your local voice assistant"
+    attrib +s +h $Ini
+    attrib +r $Root
+    Ok 'Jarvis and Uninstall shortcuts (with icons) in this folder and the Start menu'
+} catch { Warn "could not give the folder its icon: $($_.Exception.Message)" }
+
+# In Settings > Apps > Installed apps, with its icon and an Uninstall button (for this user only)
+$Version = (& $VenvPy -c "import agent; print(agent.__version__)" 2>$null)
+$Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'
+try {
+    New-Item -Path $Key -Force | Out-Null
+    $values = @{
+        DisplayName = 'Jarvis (local voice assistant)'; DisplayVersion = "$Version"; Publisher = 'local-voice-agent'
+        InstallLocation = $Root; UninstallString = '"' + (Join-Path $Root 'Uninstall Jarvis.cmd') + '"'
+        URLInfoAbout = 'https://github.com/ankith005/local-voice-agent'
+    }
+    if (Test-Path $Icon) { $values.DisplayIcon = $Icon }
+    foreach ($name in $values.Keys) { Set-ItemProperty -Path $Key -Name $name -Value $values[$name] }
+    Set-ItemProperty -Path $Key -Name NoModify -Value 1 -Type DWord
+    Set-ItemProperty -Path $Key -Name NoRepair -Value 1 -Type DWord
+    Ok 'listed in Settings > Apps, with an Uninstall button'
+} catch { Warn "could not add Jarvis to Settings > Apps: $($_.Exception.Message)" }
 
 # ------------------------------------------------------------------ 7. Start
 Step 7 'Starting Jarvis'

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsOpacityEffect, QHB
 from agent import persona, startup
 from agent.app import look
 from agent.app.desktop import fullscreen_app_running
+from agent.app.routine_window import TOOLTIP_STYLE, RoutineWindow
 
 FLOATING = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
 FONT = "Segoe UI"
@@ -52,6 +53,19 @@ def light_theme(qt):
                          (QPalette.ColorRole.ToolTipText, "#1f2328"), (QPalette.ColorRole.PlaceholderText, "#9aa0a6")):
         palette.setColor(role, QColor(colour))
     qt.setPalette(palette)
+
+
+def app_icon(log=print):
+    """QIcon from assets/jarvis.ico, drawing that file first if it's missing. None if it can't."""
+    path = startup.icon_file()
+    if not path.exists():
+        try:
+            from agent.app.icon import write_ico  # noqa: PLC0415
+            write_ico(path)
+        except Exception as e:     # Pillow missing, folder read-only…: a plain icon is OK
+            log(f"(couldn't draw the app icon: {e})")
+            return None
+    return QIcon(str(path))
 
 
 def soft_shadow(painter, rect, radius, depth=10):
@@ -721,6 +735,10 @@ class JarvisApp:
         self.qt = QApplication.instance() or QApplication([])
         self.qt.setQuitOnLastWindowClosed(False)
         light_theme(self.qt)       # Jarvis's own colours, even when Windows is in dark mode
+        self.qt.setStyleSheet(TOOLTIP_STYLE)          # dark rounded tooltips everywhere, not the grey boxes
+        self.app_icon = app_icon(log)
+        if self.app_icon is not None:
+            self.qt.setWindowIcon(self.app_icon)      # the taskbar and title bars (routine window)
         self.settings = settings
         self.state_file = state_file
         self.log = log
@@ -731,6 +749,7 @@ class JarvisApp:
         self.icon = FloatingIcon(self)
         self.bubbles = Bubbles(self)
         self.chat = ChatWindow(self)
+        self.routine_window = None     # made the first time it's needed
         x, y = self._saved_position()
         self.icon.move(x, y)
         self.hidden_for_fullscreen = False
@@ -783,6 +802,12 @@ class JarvisApp:
         m = ChatWindow.MARGIN
         self.chat.open_at(QPoint(x - m, y - m))
 
+    # -- routines window
+    def routines(self, name=""):
+        if self.routine_window is None:
+            self.routine_window = RoutineWindow(self)
+        self.routine_window.open_on(name)
+
     def close_chat(self):
         if self.chat.isVisible():
             self.chat.close_down()
@@ -826,6 +851,7 @@ class JarvisApp:
         menu.addAction(status)
         menu.addSeparator()
         menu.addAction("💬   Open chat", self.open_chat)
+        menu.addAction("🧩   Routines", self.routines)
         if state not in {"asleep", "text-only", "starting", "waiting", "error"}:
             menu.addAction("🎤   Test microphone", self.test_microphone)
         if state == "asleep":
@@ -883,6 +909,14 @@ class JarvisApp:
                 self.open_chat()       # typed questions need the window; spoken ones can be answered aloud
         elif name == "answered":
             self.chat.lock(data["id"])
+        elif name == "routine":
+            show_on_run = (self.settings.get("agent") or {}).get("routine_window_on_run", True)
+            if data.get("event") == "open":
+                self.routines(data.get("name", ""))
+            elif self.routine_window is not None or (data.get("event") == "start" and show_on_run):
+                if self.routine_window is None:
+                    self.routine_window = RoutineWindow(self)
+                self.routine_window.on_routine(data)
         elif name == "quit":
             QTimer.singleShot(300, self.quit)
 

@@ -46,8 +46,9 @@ CHAIN_LEAD = re.compile(r"^.*?\b(?:open|then|have|has|is|called|named|inside|int
 def folder_chain(said):
     """Folder names in the order they're mentioned, from a sentence naming two or more
     '… folder's. [] if it isn't one."""
-    if len(re.findall(r"\bfolder\b", said)) < 2:
-        return []
+    if len(re.findall(r"\bfolder\b", said)) < 2 or re.search(
+            r"\b(?:delete|remove|create|make|rename|move|copy|run|close)\b", said):
+        return []                                  # "open autorun folder and delete test folder": two commands
     names = []
     for chunk in re.findall(r"([a-z0-9][a-z0-9 _.-]*?)\s+folder\b", said):
         while CHAIN_LEAD.match(chunk):                        # "and then open loadkom" -> "loadkom"
@@ -56,6 +57,58 @@ def folder_chain(said):
         if chunk and chunk not in {"that", "this", "it", "the", "a"} and len(chunk.split()) <= 3:
             names.append(chunk)
     return names
+
+
+ROUTINE_NAME = r"(?:the\s+|my\s+|a\s+|an\s+)?(?:new\s+)?"
+
+
+def _routine_command(text, settings):
+    """create / run / list / show / add to / delete routines."""
+    raw = re.sub(r"[\s.!?]+$", "", text.strip())
+    lower = raw.lower().replace("’", "'")
+    if "routine" not in lower:
+        names = settings.get("routines") or {}
+        core = " ".join(w for w in normalize(raw).split() if w not in MODE_FILLER and w != "routine")
+        for name in names:                       # just its name: "morning", "start morning"
+            if core and core == " ".join(w for w in normalize(name).split() if w not in MODE_FILLER):
+                return "run_routine", {"name": name}
+        return None
+    if re.fullmatch(r"(?:please\s+)?(?:list|show|tell)(?:\s+me)?\s+(?:all\s+)?(?:of\s+)?(?:my\s+|the\s+)?routines"
+                    r"|what\s+routines\s+(?:do\s+i\s+have|are\s+there)|(?:what\s+are\s+)?my\s+routines", lower):
+        return "list_routines", {}
+    # "start routine", "new routine", "open routines": the routine window; "edit my morning routine": that one
+    if re.fullmatch(r"(?:please\s+)?(?:(?:start|open|show|create|make|build|add|set\s*up)\s+)?(?:a\s+|the\s+|my\s+)?"
+                    r"(?:new\s+)?routines?(?:\s+(?:window|editor|map|page|maker|builder))?(?:\s+please)?", lower):
+        return "open_routines", {}
+    m = re.fullmatch(r"(?:please\s+)?(?:edit|change|open|fix|update)\s+(?:the\s+|my\s+)?(.+?)\s+routine", raw, re.I)
+    if m:
+        return "open_routines", {"name": m.group(1).strip()}
+    m = re.fullmatch(r"(?:please\s+)?add\s+(?:a\s+|more\s+)?(?:step|steps)\s+to\s+(?:the\s+|my\s+)?(.+?)\s+routine"
+                     r"(?:\s*[:\-]\s*(.+))?", raw, re.I)
+    if m:                                     # "add steps to my morning routine[: open spotify]"
+        return "add_to_routine", {"name": m.group(1), **({"steps": m.group(2)} if m.group(2) else {})}
+    m = re.fullmatch(rf"(?:please\s+)?add\s+(.+?)\s+(?:to|in|into)\s+{ROUTINE_NAME}(.+?)\s+routine", raw, re.I)
+    if m:                                     # "add open spotify to my morning routine"
+        return "add_to_routine", {"name": m.group(2), "steps": m.group(1)}
+    m = re.fullmatch(rf"(?:please\s+)?(?:create|make|set\s*up|build|save|start\s+a\s+new)\s+{ROUTINE_NAME}"
+                     rf"(?:routine\s+(?:called\s+|named\s+|for\s+)?(.+?)|(.+?)\s+routine)(?:\s*[:\-]\s*(.+))?", raw, re.I)
+    if m:
+        args = {"name": (m.group(1) or m.group(2)).strip(" '\"")}
+        if m.group(3):
+            args["steps"] = m.group(3)
+        return "create_routine", args
+    m = re.fullmatch(r"(?:please\s+)?(?:delete|remove|forget)\s+(?:the\s+|my\s+)?(?:routine\s+(.+)|(.+?)\s+routine)", raw, re.I)
+    if m:
+        return "delete_routine", {"name": (m.group(1) or m.group(2)).strip()}
+    m = re.fullmatch(r"(?:what'?s|what\s+is|what\s+does)\s+(?:in\s+)?(?:the\s+|my\s+)?(.+?)\s+routine(?:\s+do)?"
+                     r"|(?:show|read|tell)(?:\s+me)?\s+(?:the\s+|my\s+)?(.+?)\s+routine(?:\s+steps)?", lower)
+    if m:
+        return "show_routine", {"name": (m.group(1) or m.group(2)).strip()}
+    m = re.fullmatch(r"(?:please\s+)?(?:(?:start|run|begin|do|launch|go|play)\s+)?(?:the\s+|my\s+)?(?:routine\s+(.+)|(.+?)\s+routine)"
+                     r"(?:\s+(?:now|please))?", raw, re.I)
+    if m:
+        return "run_routine", {"name": (m.group(1) or m.group(2)).strip()}
+    return None
 
 
 def _mode_words(text):
@@ -68,10 +121,73 @@ def match(text, settings):
     if not said:
         return None
 
+    quick = _routine_command(text, settings)
+    if quick:
+        return quick
+
+    # "what can you do (on my system)?", "help", "what can I ask you"
+    if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:(?:so|and|yeah|ok|okay)\s+)?(?:tell\s+me\s+)?(?:what\s+(?:all\s+)?(?:can|could|do)\s+you\s+"
+                    r"(?:do|help\s+(?:me\s+)?with)|what\s+are\s+you\s+(?:capable\s+of|able\s+to\s+do)|what\s+can\s+i\s+"
+                    r"(?:ask|say)(?:\s+you)?|help|show\s+me\s+what\s+you\s+can\s+do)(?:\s+(?:on|in|with|for)\s+(?:my|this)\s+"
+                    r"(?:system|computer|laptop|pc))?\W*", text.strip().lower().replace("’", "'")):
+        return "help", {}
+    # "I want to build a new mode", "make a new mode": routines are how modes are made now
+    if re.search(r"\b(?:build|create|make|set\s*up|add)\s+(?:a\s+|another\s+)?new\s+(?:mode|setup)\b", text, re.I):
+        return "open_routines", {}
+
+    # "import my daily launcher": its modes become routines
+    if re.fullmatch(r"(?:please\s+)?(?:import|bring(?:\s+in)?|copy|load|get)\s+(?:in\s+)?(?:all\s+)?(?:my\s+|the\s+)?"
+                    r"(?:routines?\s+|modes?\s+)?(?:from\s+)?(?:my\s+|the\s+)?daily[\s-]?launcher"
+                    r"(?:\s+(?:modes?|routines?|config|app|settings))?(?:\s+(?:in|into)\s+(?:jarvis|routines))?\W*",
+                    text.strip(), re.I):
+        return "import_daily_launcher", {}
+
+    # "open steam://rungameid/730", "open spotify:": a link for an app (web links go to open_website)
+    m = re.fullmatch(r"\s*(?:please\s+)?(?:open|launch|start|run)\s+[\"']?((?!https?:)[a-zA-Z][a-zA-Z0-9+.-]+:(?![\\/][^/])"
+                     r"\S*)[\"']?\s*", text)
+    if m:
+        return "open_link", {"target": m.group(1)}
+
+    # "open a terminal in P:\app", "run npm start in P:\app", "run npm start in the backend folder"
+    m = re.fullmatch(r"\s*(?:please\s+)?(?:open|start|launch)\s+(?:a\s+|the\s+)?(?:new\s+)?(?:terminal|cmd|command\s+prompt)"
+                     r"\s+(?:in|at)\s+(?:the\s+)?[\"']?((?:[a-zA-Z]:[\\/]|\\\\|/|~|%)[^\"']*?|.+?\s+folder)[\"']?\s*", text, re.I)
+    if m:
+        return "open_terminal", {"path": m.group(1).strip()}
+    m = re.fullmatch(r"\s*(?:please\s+)?(?:run|execute)\s+[\"']?(.+?)[\"']?\s+in\s+(?:the\s+)?[\"']?"
+                     r"((?:[a-zA-Z]:[\\/]|\\\\|/|~|%)[^\"']*?|[\w .-]+?\s+folder)[\"']?\s*", text, re.I)
+    if m:
+        return "open_terminal", {"path": m.group(2).strip(), "command": m.group(1).strip()}
+
+    # "open ~/Downloads", "open %USERPROFILE%\Desktop\todo.txt"
+    m = re.fullmatch(r"\s*(?:please\s+)?open\s+[\"']?((?:~|%\w+%)[^\"']*)[\"']?\s*", text, re.I)
+    if m:
+        target = m.group(1)
+        return ("open_file", {"path": target}) if re.search(r"\.[A-Za-z0-9]{1,5}$", target) else \
+            ("open_folder", {"path": target})
+
+    # "open P:\Notes\plan.docx", "open the file C:/x/report.pdf": a file, by its full path
+    m = re.fullmatch(r"\s*(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(?:file\s+)?[\"']?"
+                     r"((?:[a-zA-Z]:[\\/]|\\\\|/|~[\\/])[^\"']*?\.[A-Za-z0-9]{1,5})[\"']?\s*", text)
+    if m:
+        return "open_file", {"path": m.group(1)}
+
     # "what's your name", "who are you", "introduce yourself"
     if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:what(?:'s| is) your name|who are you|introduce yourself|"
                     r"tell me about yourself|what should i call you|why are you called \w+)\??", said):
         return "introduce", {}
+
+    # "what's my name", "who am I"; "call me Ankit", "my name is Ankit"
+    if re.fullmatch(r"(?:what(?:'?s| is) my name|who am i|do you know my name|what do you call me)\W*", text.strip().lower().replace("’", "'")):
+        return "user_name", {}
+    m = re.match(r"^\s*(?:please\s+)?(?:call\s+me|my\s+name\s+is|i\s+am\s+called|you\s+can\s+call\s+me)\W+"
+                 r"([A-Za-z][\w.'-]*(?:\s+[A-Za-z][\w.'-]*){0,2})\W*$", text, re.I)
+    if m and not re.match(r"(?:a|an|the|back|later|when|if)\b", m.group(1), re.I):
+        return "set_user_name", {"name": m.group(1).strip(".'-")}
+
+    # "empty the recycle bin", "clear the trash"
+    if re.fullmatch(r"(?:please\s+)?(?:empty|clear|clean)\s+(?:out\s+)?(?:the\s+|my\s+)?(?:recycle\s*bin|trash|bin)"
+                    r"(?:\s+please)?\W*", said):
+        return "empty_recycle_bin", {}
 
     # "call yourself Max", "your name is Max now", "change your name to Max", "go back to Jarvis"
     m = re.match(r"^\s*(?:please\s+)?(?:call\s+yourself|rename\s+yourself(?:\s+to)?|change\s+your\s+name\s+to|"
@@ -108,9 +224,26 @@ def match(text, settings):
             args["location"] = location.strip()
         return "add_item", args
 
+    # "create a folder called tests", "make a new tests folder in auto run"
+    m = re.match(r"^(?:just\s+)?(?:create|make)\s+(?:a\s+|the\s+)?(?:new\s+)?(?:folder\s+(?:called\s+|named\s+)?(.+?)|(.+?)\s+folder)"
+                 r"(?:\s+(?:in|inside)\s+(?:the\s+)?(that|this|here|it|.+?)(?:\s+folder)?|\s+(there|here))?$", text.strip(), re.I)
+    if m:
+        args = {"name": (m.group(1) or m.group(2)).strip()}
+        if m.group(3) or m.group(4):
+            args["inside"] = (m.group(3) or m.group(4)).strip()
+        return "create_folder", args
+    # "delete the tests folder", "delete test folder in that", "remove the folder called tests from auto run"
+    m = re.match(r"^(?:delete|remove|trash)\s+(?:the\s+)?(?:folder\s+(?:called\s+|named\s+)?(.+?)|(.+?)\s+folder)"
+                 r"(?:\s+(?:in|inside|from)\s+(?:the\s+)?(that|this|here|it|.+?)(?:\s+folder)?)?$", text.strip(), re.I)
+    if m:
+        args = {"name": (m.group(1) or m.group(2)).strip()}
+        if m.group(3):
+            args["inside"] = m.group(3).strip()
+        return "delete_folder", args
+
     # "set up work", "setup my study mode"
     m = SETUP.match(said)
-    if m and len(m.group(1).split()) <= 3:
+    if m and len(m.group(1).split()) <= 3 and not re.search(r"\b(?:folder|file|directory)\b", said):
         return "setup_mode", {"name": m.group(1).strip()}
 
     # "start work", "work mode please", "switch to games"
@@ -182,26 +315,53 @@ def match(text, settings):
         return "open_folder", {"path": "/".join(names)}
 
     # "open P:", "open downloads", "open folder P:\Projects": show it in Explorer
-    m = re.match(r"^\s*(?:please\s+)?(?:open|show)\s+(?:the\s+|my\s+)?(?:folder\s+)?(.+?)(?:\s+folder)?\s*$", text, re.I)
+    m = re.match(r"^\s*(?:please\s+)?(?:just\s+)?(?:open|show)\s+(?:up\s+)?(?:the\s+|my\s+)?(?:folder\s+)?"
+                 r"(?:(?:called|named)\s+)?(.+?)(?:\s+folder)?\s*$", text, re.I)
     if m:
         target = m.group(1).strip().strip('"')
         said_folder = re.search(r"\bfolder\b", text, re.I) and not set(normalize(target).split()) & SENTENCE_WORDS
-        if target.lower() in SPECIAL_FOLDERS or re.fullmatch(r"[a-zA-Z]:[\\/]?.*|[a-zA-Z]\s+drive", target) \
+        if target.lower() in SPECIAL_FOLDERS or re.fullmatch(r"[a-zA-Z]:[\\/]?.*|[a-zA-Z][\s-]*driv(?:e|en|es)?", target, re.I) \
                 or (len(target) > 3 and Path(clean_location(target)).is_dir()) or said_folder:
             return "open_folder", {"path": target}
 
     # "search songs on youtube", "open youtube and search for songs", "search youtube for songs"
     sites = "youtube|google|github|wikipedia|spotify|amazon|chrome|browser|the browser|the web|brave|edge"
     polite = r"(?:(?:can|could|would|will) you |please )?"
-    m = (re.match(rf"^{polite}(?:open |go to )?({sites})(?: and)? (?:search|look up|find|play)(?: for)? (.+)$", said)
+    m = (re.match(rf"^{polite}(?:open |go to )?(?:the )?({sites})(?: and)? (?:search|look up|find|play)(?: for)? (.+)$", said)
          or re.match(rf"^{polite}(?:search|look up|find|play)(?: for)? (?:the )?(.+?) (?:on|in|from|using|with) ({sites})$", said)
-         or re.match(rf"^{polite}search ({sites}) for (.+)$", said))
+         or re.match(rf"^{polite}search (?:the |on )?({sites}) for (.+)$", said))
     if m:
         a, b = m.group(1), m.group(2)
         site, query = (a, b) if a in sites.split("|") else (b, a)
         if site == "youtube" and re.search(r"\bplay\b", said):     # "play X on youtube": play it
             return "play_video", {"query": query}
         return "open_website", {"site": site, "search": query}
+
+    # "close the tabs related to amazon", "close all tabs of amazon in chrome"
+    m = re.match(r"^(?:close|shut|remove)\s+(?:all\s+)?(?:the\s+|my\s+)?tabs?\s+(?:related\s+to|about|of|for|with|showing)"
+                 r"\s+(?:the\s+)?(.+?)(?:\s+(?:in|on|from)\s+(?:the\s+)?(chrome|google chrome|edge|microsoft edge|brave|"
+                 r"firefox|browser))?$", said)
+    if m:
+        args = {"site": m.group(1).strip()}
+        if m.group(2) and m.group(2) != "browser":
+            args["browser"] = m.group(2)
+        return "close_tabs", args
+
+    # "close the youtube tabs in chrome", "close all tabs except amazon", "close all the tabs in chrome except for"
+    m = re.match(r"^(?:close|shut)\s+(?:all\s+)?(?:the\s+|my\s+)?(?:(.+?)\s+)?tabs?"
+                 r"(?:\s+(?:in|on|from|of)\s+(?:the\s+)?(chrome|google chrome|edge|microsoft edge|brave|firefox|browser))?"
+                 r"(?:\s+(?:except|but)(?:\s+for)?(?:\s+(?:the\s+)?(.+?))?)?$", said)
+    if m:
+        site, browser, keep = (m.group(1) or ""), (m.group(2) or ""), m.group(3)
+        site = re.sub(r"^(?:all\s+)?(?:the\s+)?", "", site)
+        if re.search(r"\b(?:except|but)\b", said):
+            keep = re.sub(r"\s+(?:ones?|tabs?)$", "", keep or "") or "?"
+        args = {"site": "" if site in {"all", "the", "open", "all the"} else site}
+        if browser and browser != "browser":
+            args["browser"] = browser
+        if keep:
+            args["keep"] = keep
+        return "close_tabs", args
 
     # "close endless space 2", "quit spotify", "exit the game": never confused with opening
     m = CLOSE.match(said)

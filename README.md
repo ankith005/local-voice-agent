@@ -5,12 +5,16 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Jarvis is a small assistant that floats on your Windows desktop. Say **"Hey Jarvis"**, tell
-him what you want, and he does it: opens your projects, apps, games, sites and folders,
-sets timers, and answers questions. He runs **entirely on your own computer**: the AI
-model, the speech recognition and his voice. He only goes online after showing you the
-exact search and getting your "yes".
+him what you want, and he does it: opens your projects, apps, games, sites and folders, closes
+windows and browser tabs, runs your own **routines**, sets timers, and answers questions. He
+runs **entirely on your own computer**: the AI model, the speech recognition and his voice.
+He only goes online after showing you the exact search and getting your "yes".
 
 Ask him "who are you?". (Hint: no flying suit.)
+
+**New in 1.0:** routines you build on a canvas (or by voice) and start by saying their name,
+your Daily Launcher modes brought in as routines, folders and terminals opening as tabs, and
+Jarvis's icon everywhere (taskbar, shortcuts, Settings → Apps). See the [changelog](CHANGELOG.md).
 
 ## Download and install (Windows 10/11)
 
@@ -29,7 +33,7 @@ That's it. The installer does everything by itself (it takes a while the first t
 | 3 | [Ollama](https://ollama.com), which runs the AI model (if you don't have it) | ~1 GB |
 | 4 | The AI model (`qwen3.5:4b`) | ~3 GB |
 | 5 | The voice files: wake word, speech recognition, Jarvis's voice | ~600 MB |
-| 6 | Shortcuts: Start menu, Desktop, and start when you sign in | |
+| 6 | Shortcuts with the Jarvis icon: Start menu, Desktop, start when you sign in, and **Jarvis** / **Uninstall Jarvis** in his folder; the folder gets his icon; he's listed in **Settings → Apps** | |
 
 When it's done, Jarvis appears as a glowing orb at the bottom right of your screen. Nothing needs
 administrator rights; everything installs for your user only. A log of the install is
@@ -38,6 +42,10 @@ kept in `logs\install.log`.
 > **"Windows protected your PC"?** Windows shows this for scripts it hasn't seen before.
 > Click **More info → Run anyway**. The installer is a plain text script; you can open
 > `scripts\install.ps1` in Notepad to read exactly what it does.
+
+> **Why don't `Install Jarvis.cmd` and `Uninstall Jarvis.cmd` have the orb icon?** Windows
+> doesn't let `.cmd` files have their own icon. After installing, use the **Jarvis** and
+> **Uninstall Jarvis** shortcuts next to them, which do.
 
 **What you need:** Windows 10 or 11, about **10 GB** of free disk space, and a microphone
 for voice. An NVIDIA graphics card with 6 GB or more is recommended (Jarvis was built on an
@@ -52,7 +60,8 @@ RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
 - **Drag** him anywhere. He remembers where you left him.
 - **Talk:** say **"Hey Jarvis"**, wait for the beep, then your command. With the chat
   closed, what you said and his answer pop up as speech bubbles above him.
-- **Right-click** him for: Open chat, Sleep/Wake, Start when I sign in, Show log, Quit.
+- **Right-click** him for: Open chat, 🧩 Routines, Test microphone, Sleep/Wake, Start when I
+  sign in, Show log, Quit.
 
 **His ring shows what he's doing**
 
@@ -69,30 +78,98 @@ RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
 
 | Say | He… |
 |---|---|
-| "start work" | the first time, sets up your work with you (project folders, how each one starts, VS Code, extra sites); after that, opens it all |
-| "open android folder" | finds it and offers File Explorer, VS Code, or looking inside it step by step |
-| "run this" / "open a terminal here" | runs the project you're in, or opens a terminal there |
-| "open brave", "open whatsapp", "play endless space 2" | opens it; if he doesn't know it yet, he finds it (Start menu, Store apps too) or asks where it is, and remembers |
-| "play kesariya on YouTube", "open YouTube and play…" | asks, then finds the top YouTube result and plays it |
-| searching or playing again | uses the browser tab already showing that site (YouTube, Amazon, Google…) instead of opening another |
-| "search songs on YouTube", "open Google and search for…" | opens that site's search results (YouTube, Google, GitHub, Wikipedia, Spotify, Amazon) |
-| "close vs code", "close all the terminals", "close the terminals you opened" | lists every matching window (with "All of them"), asks once, closes |
-| "go back", "go back to loadkom folder" | moves up, or to that folder |
+| "what can you do?" | tells you, with examples |
+| "open brave", "open whatsapp", "play endless space 2" | opens it; if he doesn't know it yet, he finds it (Start menu, Store apps too) or asks where it is (a path, a link or a website like `www.primevideo.com`), and remembers |
+| "open YouTube", "open primevideo.com", "open steam://rungameid/730" | opens the site or link, in the tab already showing it if there is one |
+| "search songs on YouTube", "search Amazon for bedsheets", "open Google and search for…" | opens that site's search results (YouTube, Google, GitHub, Wikipedia, Spotify, Amazon) |
+| "play kesariya on YouTube" | asks, then finds the top YouTube result and plays it |
+| "close the YouTube tabs in Chrome", "close the tabs related to Amazon", "close all tabs except Amazon" | goes through the browser's tabs and closes the matching ones (checks each title first) |
+| "close vs code", "close all the file explorers", "close the terminals you opened" | lists every matching window (with "All of them"), asks once, closes |
 | "close endless space 2", "quit spotify" | finds the open window and, after you say yes, closes it like clicking its X |
-| "set a timer for five minutes" | sets a timer |
-| "what's the weather in Bengaluru?" | asks before going online, then answers |
-| "leave it", "cancel", "never mind" | stops what he's doing, even halfway through his questions |
-| "open android folder, then loadkom folder, then web app folder" | follows the folders in that order |
-| "add an app", "add an app and name it work teams", "remove app work teams" | asks what's missing; saves or forgets it |
-| after any spoken command | he asks "Anything else?" and keeps listening, no "Hey Jarvis" needed; "no", "that's it" or silence ends it |
+| "open the P drive", "open android folder" | finds it and offers File Explorer, VS Code, or looking inside it step by step |
+| "open P:\Notes\plan.docx", "open ~/Downloads" | opens that file or folder (programs ask first; a missing file: he asks where it is) |
+| "open the P drive, create a folder called tests" | two commands joined by a comma or "and" are done one after the other |
+| "create a test folder here", "delete the test folder" | creates it, or moves it to the Recycle Bin after asking (only in folders you allowed) |
+| "go back", "go back to loadkom folder" | moves up, or to that folder |
 | "open the same folder in VS Code", "open it in a terminal" | opens the folder you just used there |
+| "run this" / "open a terminal here" | runs the project you're in, or opens a terminal there |
+| "open a terminal in P:\app", "run npm start in P:\app" | a terminal in that folder (a command asks first) |
+| "empty the recycle bin" | asks, then empties it |
+| "what's the weather in Bengaluru?", "what's the latest cricket news?" | asks before going online, then answers |
+| "what's the time?", "set a timer for five minutes", "cancel the timer" | the time and date, timers |
+| "add an app", "add an app and name it work teams", "remove app work teams" | asks what's missing; saves or forgets it |
+| "call me Ankith", "what's my name?" | remembers your name |
+| "call yourself Max", "go back to Jarvis" | renames him |
+| "start routine", "morning" | see [Routines](#routines) |
+| "leave it", "cancel", "never mind", "don't search, leave it" | stops what he's doing, even halfway through his questions |
+| after any spoken command | he asks "Anything else?" and keeps listening, no "Hey Jarvis" needed; "no", "that's it" or silence ends it |
 | "go to sleep" | turns the microphone off until you choose Wake |
-| "call yourself Max" | renames him |
 | "goodbye" | closes him |
+
+**Tabs, not windows:** a folder opens as a new tab in the File Explorer window you have open
+(Windows 11), and terminals open as tabs in Windows Terminal when it's installed. Browsers reuse
+the tab already showing a site.
 
 **Permissions:** Jarvis only reads folders you allow. Before he looks inside one, he asks,
 for example *"May I look inside P:\Projects\app? (to see how it starts) Nothing leaves
 this PC."* Your answers are kept in `permissions.local.yaml`, which you can read and edit.
+
+## Routines
+
+A routine is a list of things you'd normally say to Jarvis, saved under a name. **Say the
+name** ("morning", or "start my morning routine") and he does the steps in order.
+
+### Making one by voice
+
+| Say | He… |
+|---|---|
+| "create a routine called morning" | asks for the steps one at a time; say "done" to save |
+| "create a routine called study: open VS Code, then open YouTube, then set a timer for 25 minutes" | saves all the steps in one go (split at commas and "then") |
+| "add open Spotify to my morning routine" | adds a step at the end |
+| "what's in my morning routine?", "list my routines", "delete the morning routine" | reads, lists, or deletes (after asking) |
+| "import my daily launcher" | brings in your [Daily Launcher](docs/daily-launcher.md) modes as routines |
+
+### The routine window
+
+Say **"start routine"** or **"edit my morning routine"**, or right-click → **🧩 Routines**.
+Each routine is a set of cards on a canvas, joined by arrows: Start → Step 1 → Step 2 → … → End.
+
+- **Click a step** to see and edit all of it in a small popup (long steps are shortened with "…").
+  Type it the way you'd say it ("open YouTube"). Under each step Jarvis says what he understood
+  ("→ Open youtube."), and 💡 tells you what he'll need, e.g. *"I don't know 'zoomy' yet: I'll
+  look for it, or ask where it is."*
+- **Every step has ✓ If it works** (go on, stop, or go to step N) **and ✗ If it fails** (ask me,
+  go on, stop, or go to step N). Jumps are drawn as labelled arrows ("✗ fails → step 5").
+- **Move cards anywhere:** drag a card by ⠿ or any empty part of it; the arrows follow. Save to
+  keep it there. **⟲ Tidy** puts the cards back in rows that fit the window.
+- **⧉** duplicates a step (change the copy), **(+)** on an arrow inserts a step there, **⋯** makes a
+  step earlier or later, inserts or deletes. Jumps keep pointing at the same steps.
+- **Zoom and move around:** Ctrl + mouse wheel, or − / + / ⤢ Fit / 100% at the bottom right. The
+  wheel scrolls (Shift + wheel sideways), and dragging the empty canvas pans.
+- **Save** (Ctrl+S), then **▶ Run**. While a routine runs, from the window or by voice, its steps
+  light up: blue running, green done, red failed.
+- **⇩ From Daily Launcher** brings in your Daily Launcher modes.
+
+### What a step can be
+
+Any command from the table above, plus:
+- `wait 10 seconds` (or minutes): a pause between steps;
+- links and paths: `open https://teams.live.com/v2/`, `open steam://rungameid/730`,
+  `open P:\Notes\plan.docx`, `open ~/Downloads`;
+- folders and projects: `open P:\app`, `open P:\app in vs code`, `open a terminal in P:\app`,
+  `run npm start in P:\app`.
+
+### While a routine runs
+
+- **It doesn't ask questions:** it does what the steps say. Folders just open, VS Code opens each
+  folder in a new window, and "are you sure?" counts as yes. Only emptying the Recycle Bin, which
+  can't be undone, still asks.
+- **If a step fails and it's set to "ask me"** (the default), he asks: *"Step 2, 'open my notes',
+  didn't work. What should I do instead?"* Say another command, "skip" or "stop". If your command
+  works, he offers to keep it in the routine, so next time it just works.
+- **"Leave it"** stops the rest of the routine. One step going wrong only fails that step.
+
+Routines are saved in `added.local.yaml`, so you can also edit them there by hand.
 
 ## Your settings
 
@@ -104,8 +181,22 @@ overwrite it. For example:
 voice:
   voice: en_US-hfc_male-medium   # his voice (hear others: python -m agent.voice try-voices)
   voice_effect: none             # none, robot or "deep robot"
-  wake_threshold: 0.33           # how easily "Hey Jarvis" wakes him (check wake suggests one)
+  wake_threshold: 0.35           # how easily "Hey Jarvis" wakes him (check wake suggests one)
+agent:
+  explorer_tabs: true            # folders open as a new tab in File Explorer
+  terminal_tabs: true            # terminals open as Windows Terminal tabs
 ```
+
+| Setting | What it does |
+|---|---|
+| `voice: follow_up` / `follow_up_seconds` | after a spoken command, listen for "Anything else?" without the wake word, and for how long |
+| `agent: explorer_tabs` / `terminal_tabs` | tabs instead of new windows for folders / terminals |
+| `agent: vscode_open` | when VS Code is already open: `ask` (default), `new`, `add` or `replace` |
+| `agent: vscode_in_routines` | what a routine does with VS Code: `new` (default), `add` or `replace` |
+| `agent: routine_window_on_run` | show the routine window (each step lighting up) while a routine runs |
+| `agent: daily_launcher` | Daily Launcher's folder, if he doesn't find it by himself |
+| `llm: keep_alive` / `use_gpu` | how long the model stays on the graphics card; `false` keeps it off the card |
+| `llm: context_tokens` | room for the model's prompt (8192); he grows it if a request doesn't fit |
 
 **Your own wake word:** if you rename him ("call yourself Max"), a matching "Hey Max" takes a
 model you train once on Google's free Colab. See [docs/custom-wake-word.md](docs/custom-wake-word.md).
@@ -113,35 +204,45 @@ model you train once on Google's free Colab. See [docs/custom-wake-word.md](docs
 **Keeping your PC fast:** Jarvis hides while a full-screen video or game is in front, and
 draws fewer frames when idle. The AI model leaves the graphics card after 5 quiet minutes
 (`llm: keep_alive: 5m`; the next command then takes a few seconds longer). To keep the graphics
-card completely free, set `llm: use_gpu: false` in `config.local.yaml` (answers get slower).
+card completely free, set `llm: use_gpu: false` (answers get slower).
 
-Things he learns as you go (apps you added, your work setups) are saved in
+Things he learns as you go (apps you added, your name, your routines) are saved in
 `added.local.yaml`.
 
-**If he doesn't hear you well:** with Jarvis closed, run these in the `Jarvis` folder:
+## If something goes wrong
 
-```powershell
-.venv\Scripts\python -m agent.voice check mic    # is the microphone working?
-.venv\Scripts\python -m agent.voice check wake   # say "Hey Jarvis" a few times; suggests a wake_threshold
-.venv\Scripts\python -m agent.voice check stt    # does he understand your commands, and how fast?
-```
+- **Logs:** right-click → **Show log** opens `logs\jarvis.log`: everything he heard, did and said.
+  If the app ever closes by itself, **`logs\crash.log`** says where. A command that goes wrong
+  doesn't stop him: he says "Sorry, something went wrong with that one" and keeps listening.
+- **He doesn't hear you well:** with Jarvis closed, run these in the `Jarvis` folder:
+
+  ```powershell
+  .venv\Scripts\python -m agent.voice check mic    # is the microphone working?
+  .venv\Scripts\python -m agent.voice check wake   # say "Hey Jarvis" a few times; suggests a wake_threshold
+  .venv\Scripts\python -m agent.voice check stt    # does he understand your commands, and how fast?
+  ```
+- **After updating, check the files:** `.venv\Scripts\python scripts\check_files.py file-check.json`
+  (when the update came with a `file-check.json`).
 
 ## Update or uninstall
 
 - **Update:** download the new release, extract it **over** your `Jarvis` folder (your
   `*.local.yaml` settings aren't in the download, so they stay), and run
-  `Install Jarvis.cmd` again. It only adds what's new.
-- **Uninstall:** double-click **`Uninstall Jarvis.cmd`**. It stops Jarvis, removes his
-  shortcuts and offers to delete the AI model. Then delete the `Jarvis` folder. Ollama and
-  Python stay installed in case other apps use them; remove them in Settings → Apps.
+  `Install Jarvis.cmd` again. It only adds what's new. Updating from 0.x to 1.0 keeps your
+  settings, apps and permissions.
+- **Uninstall:** use **Uninstall Jarvis** (in his folder, the Start menu, or Settings → Apps →
+  Jarvis → Uninstall). It stops Jarvis, removes his shortcuts and offers to delete the AI model.
+  Then delete the `Jarvis` folder. Ollama and Python stay installed in case other apps use
+  them; remove them in Settings → Apps.
 
 ## Privacy
 
 Everything runs on your PC. The only times Jarvis uses the internet:
 - **installing** (the packages, Ollama, the model and the voice files);
-- a **web search or weather** you asked for, after he has shown you the exact query and you said yes.
+- a **web search, news or weather** you asked for, after he has shown you the exact query and you
+  said yes, and a **YouTube video** you asked him to play.
 
-Your settings, permissions, logs and notes stay in the `Jarvis` folder and are never uploaded.
+Your settings, routines, permissions, logs and notes stay in the `Jarvis` folder and are never uploaded.
 
 ## How it works
 
@@ -149,6 +250,7 @@ Your settings, permissions, logs and notes stay in the `Jarvis` folder and are n
 "Hey Jarvis" (openWakeWord) → your words to text (faster-whisper, on the CPU)
    → fast path for common commands, or the AI model picks a tool (qwen3.5:4b via Ollama, on the GPU)
    → the tool runs, only from an allowlist → he answers (Piper voice) and shows it on screen
+A routine runs each step through that same path, one after the other.
 ```
 
 New to AI agents? [How it works](docs/HOW-IT-WORKS.md) explains the parts: the model,
@@ -167,6 +269,7 @@ cd local-voice-agent
 Other ways to run him:
 
 ```powershell
+.venv\Scripts\python  -m agent.app        # the desktop app, with a console (errors show there)
 .venv\Scripts\pythonw -m agent.app        # the desktop app (what the shortcuts run)
 .venv\Scripts\python  -m agent            # typed commands in a terminal (--dry-run: show, don't do)
 .venv\Scripts\python  -m agent --voice    # voice in a terminal (--ptt: press Enter instead of the wake word)
@@ -175,22 +278,28 @@ Other ways to run him:
 
 **Choosing a model:** `scripts\setup.ps1` downloads the candidate models and
 `bench\run_bench.py` tests each one on the commands in `bench\commands.yaml` (accuracy,
-speed, memory, GPU fit). The lightest one that passes goes in `config.yaml` as `model:`.
-Why `qwen3.5:4b`: [docs/decisions/001-model.md](docs/decisions/001-model.md).
+speed, memory, GPU fit), with the same tools the agent gives the model. The lightest one that
+passes goes in `config.yaml` as `model:`. Why `qwen3.5:4b`: [docs/decisions/001-model.md](docs/decisions/001-model.md).
 
 **Branches:** work happens on `feature/*` branches with pull requests into `dev`. A release
-merges `dev` into `main` and pushes a tag `vX.Y.Z`. GitHub then runs the tests, builds
-`Jarvis-vX.Y.Z-windows.zip` (`scripts/build_release.py`) and publishes the release with
+merges `dev` into `main` and pushes a tag `vX.Y.Z` (matching `__version__` in
+`agent/__init__.py` and a `## vX.Y.Z` section in the changelog). GitHub then runs the tests,
+builds `Jarvis-vX.Y.Z-windows.zip` (`scripts/build_release.py`) and publishes the release with
 notes from the changelog.
 
 ```
-agent/            the agent: loop (core.py), fast path, tools and actions, typed CLI
-agent/voice/      wake word, speech recognition, speech output, the voice loop
-agent/app/        the desktop app: brain.py (agent + voice thread), ui.py (Qt windows), look.py
-bench/            model benchmark
-scripts/          install.ps1, uninstall.ps1, build_release.py, developer setup
-docs/             how it works, roadmap, design decisions
-tests/            unit tests (python -m pytest)
+agent/              the agent: loop (core.py), fast path, tools (tools.py) and actions (actions.py)
+agent/routines.py   routines: steps, "if it works / fails", what a step means, the canvas layout
+agent/daily_launcher.py   Daily Launcher modes -> routines
+agent/browser_tabs.py, window_tabs.py   reusing and closing browser tabs; Explorer and terminal tabs
+agent/voice/        wake word, speech recognition, speech output, the voice loop
+agent/app/          the desktop app: brain.py (agent + voice thread), ui.py (orb, bubbles, chat),
+                    routine_window.py (the routine canvas), look.py, icon.py
+assets/             jarvis.ico
+bench/              model benchmark
+scripts/            install.ps1, uninstall.ps1, build_release.py, check_files.py, developer setup
+docs/               how it works, roadmap, Daily Launcher, design decisions
+tests/              unit tests (python -m pytest)
 ```
 
 ## License

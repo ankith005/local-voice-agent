@@ -49,6 +49,40 @@ def install_requirements(files, log, run=subprocess.run):
     return True
 
 
+APP_ID = "Jarvis.LocalVoiceAgent"
+
+
+def keep_crash_reports(log):
+    """pythonw has no console, so errors would vanish. Python errors in the windows go to
+    jarvis.log; a hard crash (inside Qt) writes where it happened to logs/crash.log."""
+    import faulthandler  # noqa: PLC0415
+    import traceback  # noqa: PLC0415
+    try:
+        crash = open(ROOT / "logs" / "crash.log", "a", encoding="utf-8")   # noqa: SIM115 - open for the whole run
+        crash.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        crash.flush()
+        faulthandler.enable(file=crash, all_threads=True)
+        keep_crash_reports.file = crash
+    except OSError:
+        pass
+
+    def report(kind, value, tb):
+        log("Error in the window (Jarvis keeps running):\n" + "".join(traceback.format_exception(kind, value, tb)))
+    sys.excepthook = report
+
+
+def set_taskbar_identity():
+    """Without this, Windows groups our windows under python.exe and shows Python's icon
+    in the taskbar. With it, they're Jarvis's own, with Jarvis's icon."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes  # noqa: PLC0415
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except Exception:
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--install-startup", action="store_true", help="start it when you sign in to Windows")
@@ -73,6 +107,7 @@ def main(argv=None):
         return 1
     log = Log(ROOT / "logs" / "jarvis.log")
     log(f"--- app starting ({time.strftime('%Y-%m-%d %H:%M')})")
+    keep_crash_reports(log)
 
     missing = missing_requirements()
     if missing and not install_requirements(missing, log):
@@ -80,6 +115,7 @@ def main(argv=None):
     if missing:
         importlib.invalidate_caches()
 
+    set_taskbar_identity()
     from agent.app.brain import Brain  # noqa: PLC0415
     from agent.app.ui import JarvisApp  # noqa: PLC0415
     from agent.settings import load_settings  # noqa: PLC0415

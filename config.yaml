@@ -17,7 +17,7 @@ candidates:
 
 # How the model runs. A smaller context uses less VRAM; 4096 is plenty for commands.
 llm:
-  context_tokens: 4096
+  context_tokens: 8192   # room for the prompt, the tools and the last few messages
   temperature: 0
   keep_alive: 5m    # how long the model stays on the graphics card after the last request. Shorter frees
                     # video memory sooner (smoother 4K video and games); the next command then takes ~3 s longer
@@ -42,6 +42,11 @@ sites:      # site name -> URL
 
 agent:
   log_file: logs/actions.jsonl     # every action, one JSON line each
+  routine_window_on_run: true      # show the routine map (and each step lighting up) while a routine runs
+  explorer_tabs: true             # a folder opens as a new tab in File Explorer, if it's open (Windows 11)
+  terminal_tabs: true             # terminals open as tabs in Windows Terminal, if it's installed
+  vscode_in_routines: new         # a routine opens folders in VS Code in: new (a window each) | add | replace
+  daily_launcher: ""               # Daily Launcher's folder, for "import my daily launcher" (found by itself if empty)
   notes_folder: teach              # your notes (.md/.txt); never committed
   search_url: https://duckduckgo.com/?q={query}   # opened in the browser if results can't be read
   temperature_unit: celsius        # or fahrenheit
@@ -50,7 +55,7 @@ agent:
 voice:
   wake_word: hey_jarvis        # a built-in openWakeWord model, or your own: models/wake/hey_max.onnx
   wake_phrase: null            # what to say, shown in the app; null = from the name ("Hey Jarvis")
-  wake_threshold: 0.35         # 0-1; lower hears it more easily but triggers by mistake more.
+  wake_threshold: 0.5          # 0-1; lower hears it more easily but triggers by mistake more.
                                # 'python -m agent.voice check wake' recommends one for your voice
   wake_vad: 0.5                # only score audio with speech in it (0 = off)
   follow_up: true              # after a spoken command, ask "Anything else?" and listen without the wake word

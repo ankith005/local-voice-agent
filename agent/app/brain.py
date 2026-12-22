@@ -64,6 +64,45 @@ class Brain:
             self.inbox.put(text.strip())
             self.wakeup.set()
 
+    # -- the routine window (Qt thread): reading and saving are quick; running goes through the inbox
+    def routines(self):
+        tools = getattr(self, "tools", None)
+        return dict((tools.settings if tools else self.settings).get("routines") or {})
+
+    def describe_step(self, text):
+        from agent import routines  # noqa: PLC0415
+        tools = getattr(self, "tools", None)
+        try:
+            return routines.describe(text, tools.settings if tools else self.settings)
+        except Exception:                   # a half-typed step must never break the window
+            return "I'll work this out when it runs.", None
+
+    def step_kind(self, text):
+        from agent import routines  # noqa: PLC0415
+        tools = getattr(self, "tools", None)
+        try:
+            return routines.kind(text, tools.settings if tools else self.settings)
+        except Exception:
+            return "unknown"
+
+    def save_routine(self, name, steps, old_name=None):
+        tools = getattr(self, "tools", None)
+        if tools is None:
+            return None, "Still starting up. Try again in a moment."
+        label, result = tools.save_routine(name, steps, old_name=old_name)
+        if label:
+            self.log(f"   routine saved: {label} ({len(result)} steps)")
+        return label, result
+
+    def delete_routine(self, name):
+        tools = getattr(self, "tools", None)
+        if tools is not None and name in self.routines():
+            tools._forget_routine(name)
+            self.log(f"   routine deleted: {name}")
+
+    def run_routine(self, name):
+        self.send_text(f"start the {name} routine")
+
     def answer(self, question_id, value):
         slot = self._answers.get(question_id)
         if slot:
@@ -144,6 +183,8 @@ class Brain:
         self.agent, self.tools = self._wait_for_agent()
         if self.agent is None:
             return
+        if hasattr(self.tools, "on_routine"):    # the routine window follows along as routines run
+            self.tools.on_routine = lambda event, **data: self.emit("routine", event=event, **data)
         try:
             self.voice = self.load_voice(self.settings, self.log)
         except Exception as e:   # no microphone, voice files missing, ...: chat still works
@@ -409,9 +450,16 @@ class Brain:
             reply = self.agent.handle(text)
         except Cancelled:                      # safety net: "leave it" never crashes anything
             reply = type("Reply", (), {"text": "OK, I've stopped that.", "actions": [], "route": "fast"})()
+        except Exception as e:                 # one command going wrong must never stop Jarvis
+            self.log("   " + "".join(traceback.format_exception(e)).rstrip().replace("\n", "\n   "))
+            why = "my AI model ran out of room" if "context" in str(e).lower() else "something went wrong"
+            reply = type("Reply", (), {"text": f"Sorry, {why} with that one. I'm still here, try again.",
+                                       "actions": [], "route": "error"})()
         if any(getattr(r, "data", {}).get("cancelled") for _, _, r in reply.actions) or \
                 reply.text == "OK, I've stopped that.":
             self.last_cancelled = True             # no "Anything else?" after "leave it"
+            if io is not None:                     # ...and nothing said earlier runs after it
+                io.redirect = io.then = None
         for tool, args, result in reply.actions:
             line = f"{'✓' if result.ok else '✗'} {tool}({', '.join(f'{k}={v!r}' for k, v in args.items())})"
             friendly = f"{'✓' if result.ok else '✗'} {tool.replace('_', ' ')}"
@@ -429,6 +477,8 @@ class Brain:
             self.handle(io.redirect, source)
             return
         self._say(reply.text, source)
+        if io is not None and io.then:           # "yes, and create a folder…": now the rest
+            self.handle(io.then, source)
 
     def _say(self, text, source):
         if source == "voice":

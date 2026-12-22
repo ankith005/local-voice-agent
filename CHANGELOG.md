@@ -3,9 +3,10 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
-## v0.2.0 – Voice and the desktop app (2026-12-21)
+## v1.0.0 – Jarvis: voice, the desktop app and routines (2026-12-22)
 
-Jarvis can now hear you, talk back, and lives on your desktop.
+A big step from the text-only v0.1.0, so a new major version: Jarvis hears you, talks back,
+lives on your desktop, and runs your own routines.
 
 ### New
 - **The desktop app.** A small glowing Jarvis orb floats above your windows. Click him for a chat
@@ -46,9 +47,56 @@ Jarvis can now hear you, talk back, and lives on your desktop.
 - **Knows what day it is** (and says the time); knows who built him and what he runs on.
 - **"Stop the timer"**, and "go to sleep" understood inside longer sentences.
 
-- **One tab per site:** searching YouTube or Amazon again reuses the tab already showing it.
+- **One tab per site:** searching YouTube or Amazon again reuses the tab already showing it;
+  "close the YouTube tabs" closes them (each tab's title is checked first).
+- **Folders:** create a folder, delete one (to the Recycle Bin, after asking), drives like
+  "p-drive", and "open X and do Y" as two steps.
+
+- **Routines.** "Create a routine called morning", give the steps by voice or in one sentence
+  ("…: open YouTube, then set a timer for 25 minutes"), then just say "morning". Steps are
+  ordinary commands, plus "wait 10 seconds". You can also list, show, add to and delete routines.
+- **The routine window.** "Start routine" (or right-click → Routines) shows your routines as a
+  map of steps to edit by hand. Each step says what Jarvis understood, has "if it works" and
+  "if it fails" (go on, stop, ask me, go to step N), and lights up as it runs. A failed step
+  asks what to do instead, and can keep your fix.
+- **A modern routine window.** A canvas you can zoom (Ctrl + wheel, or − / + / Fit) and pan. Cards
+  start in rows that fill the window and can be dragged anywhere (they stay there; ⟲ Tidy puts them
+  back), arrows stick to the cards' edges and follow them; coloured cards (an icon and colour per kind of step), "works /
+  fails" chips, drag ⠿ to reorder, ⧉ to duplicate, (+) on an arrow to insert, long steps shortened
+  with "…" and shown whole in a popup when clicked, dark rounded tooltips, and a glow on the
+  running step.
+- **Routines follow their steps without asking**: folders open straight away, VS Code adds to the
+  open window, "are you sure?" counts as yes (except emptying the Recycle Bin). One step going wrong
+  fails that step, not the whole routine.
+- **Tabs, not new windows**: folders open as a new File Explorer tab, terminals as Windows Terminal tabs.
+- **Jarvis's icon everywhere.** His windows show it in the taskbar (not Python's), the icon ships with
+  him, the installer adds Jarvis and Uninstall shortcuts with it in his folder (a .cmd file can't
+  have its own icon) and the Start menu, gives the folder his icon, and lists him in Settings → Apps.
+- **Daily Launcher modes as routines.** "Import my daily launcher" turns each mode's links, folders,
+  projects (terminal + command + VS Code) and waits into a routine.
+- Steps (and commands) can open links like `steam://…`, files by path (programs ask first),
+  `~` and `%USERPROFILE%` paths, "open a terminal in P:\app" and "run npm start in P:\app"
+  (outside a routine, running a command asks first).
 
 ### Fixed along the way
+- Routine terminals opened but never ran their command (npm start): the hidden marker that finds
+  the tab again was a `rem`, which makes cmd ignore the rest of the line. In a routine, VS Code now
+  opens each folder in its own new window (`vscode_in_routines`).
+- Routine cards came out grey on the canvas; they're white now.
+- Clicking a routine (or a card's buttons) could close the whole app: the window replaced the list
+  row or card that was still handling the click. Changes now wait until the click is over. Hard
+  crashes also leave a report in `logs/crash.log`, and window errors go to `logs/jarvis.log`.
+- A long request no longer stops Jarvis ("the prompt is longer than the context length"): the model
+  gets only the tools it needs, has twice the room, and any error is now a spoken "sorry", not a crash.
+- "Where is it?" for an app can be answered with a website ("www.primevideo.com"); "open primevideo.com
+  on Google" opens it; "close the tabs related to Amazon"; "what can you do?"; "uhm" and cut-off words
+  are ignored; an app saved as "name it as work teams" is renamed "work teams".
+- "Open YouTube" no longer opens the site twice when it isn't open yet.
+- **Your name.** "Call me Ankith" and "what's my name?". Jarvis no longer claims you're Jarvis.
+- **Empty the Recycle Bin**, after asking first.
+- "Open the P drive, create a test folder there" (comma or "and") runs as two steps.
+- "Leave it" at the end of a sentence cancels, and nothing queued runs after a cancel.
+- An answer Jarvis can't understand, followed by silence, stops the task instead of guessing.
 - Replies are spoken in full; only long lists are shortened. Emojis aren't read aloud.
 - Permission questions are asked in the same way as everything else (voice or chat).
 

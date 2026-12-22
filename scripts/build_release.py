@@ -1,6 +1,6 @@
 """Build the download for a GitHub release: dist/Jarvis-vX.Y.Z-windows.zip + dist/notes.md.
 
-    python scripts/build_release.py v0.2.0
+    python scripts/build_release.py v1.0.0
 
 Run by .github/workflows/release.yml when a version tag is pushed. It refuses to build if
 the tag doesn't match agent/__init__.py's __version__, or if CHANGELOG.md has no section
@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOP = "Jarvis"     # the folder people get when they extract the zip
 
-INCLUDE = ["agent", "scripts", "docs", "config.yaml", "config.local.example.yaml",
+INCLUDE = ["agent", "assets", "scripts", "docs", "config.yaml", "config.local.example.yaml",
            "requirements.txt", "requirements-voice.txt", "requirements-app.txt",
            "Install Jarvis.cmd", "Uninstall Jarvis.cmd", "README.md", "LICENSE", "CHANGELOG.md"]
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}

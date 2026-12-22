@@ -98,3 +98,71 @@ def reuse(windows, url, words, navigate=True):
         return True if not navigate else type_address(tab["hwnd"], url)
     except Exception:
         return False
+
+
+# ---------------------------------------------------------------- closing tabs by what they show
+
+class WindowsKeys:
+    """The real keyboard and window title (Windows). Tests use a pretend browser instead."""
+
+    def __init__(self, hwnd):
+        import ctypes  # noqa: PLC0415
+        self.user32, self.hwnd = ctypes.windll.user32, hwnd
+
+    def alive(self):
+        return bool(self.user32.IsWindow(self.hwnd))
+
+    def in_front(self):
+        return self.user32.GetForegroundWindow() == self.hwnd
+
+    def title(self):
+        import ctypes  # noqa: PLC0415
+        n = self.user32.GetWindowTextLengthW(self.hwnd)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        self.user32.GetWindowTextW(self.hwnd, buf, n + 1)
+        return buf.value
+
+    def keys(self, *vks):
+        for vk in vks:
+            self.user32.keybd_event(vk, 0, 0, 0)
+        for vk in reversed(vks):
+            self.user32.keybd_event(vk, 0, 2, 0)
+        time.sleep(0.22)                        # let the tab switch and the title update
+
+
+CTRL, TAB, W, ONE = 0x11, 0x09, 0x57, 0x31
+
+
+def close_tabs(window, should_close, max_steps=80):
+    """Go through a browser window's tabs from the first (Ctrl+1, then Ctrl+Tab), closing
+    those whose title `should_close` says yes to (Ctrl+W). A tab is only closed after its
+    title has been read and checked. Returns the titles closed.
+
+    Closing a tab shows the one to its right, so we don't move after a close. We stop when
+    Ctrl+Tab wraps round to the first tab we kept, or the window closes, or it loses focus."""
+    closed, first_kept, moved = [], None, False
+    window.keys(CTRL, ONE)
+    for _ in range(max_steps):
+        if not window.alive() or not window.in_front():
+            break
+        title = window.title()
+        if moved and first_kept is not None and title == first_kept:
+            break                                           # round the whole window
+        if should_close(title):
+            window.keys(CTRL, W)
+            closed.append(title)
+            continue
+        if first_kept is None:
+            first_kept = title
+        window.keys(CTRL, TAB)
+        moved = True
+    return closed
+
+
+def tab_title(window_title):
+    """'Kesariya - YouTube - Google Chrome' -> 'Kesariya - YouTube' (the page's own title)."""
+    for suffix in (" - Google Chrome", " - Microsoft Edge", " - Brave", " — Mozilla Firefox", " - Mozilla Firefox",
+                   " - Opera", " - Vivaldi"):
+        if window_title.endswith(suffix):
+            return window_title[: -len(suffix)]
+    return window_title

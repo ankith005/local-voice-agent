@@ -30,6 +30,11 @@ def creator(settings):
     return str((settings.get("assistant") or {}).get("creator") or "").strip()
 
 
+def user(settings):
+    """The person's name, once they've said "call me …"."""
+    return str((settings.get("assistant") or {}).get("user") or "").strip()
+
+
 def made_by(settings):
     """A true answer to "who created you?"."""
     who, maker = name(settings), creator(settings)
@@ -45,6 +50,10 @@ def prompt_lines(settings):
     lines = [f"Your name is {who}.",
              "Facts about you (never claim anything else): " + made_by(settings) +
              " You were not made by Anthropic, OpenAI, Google or any other company."]
+    person = user(settings)
+    lines.append(f"The user's name is {person}." if person else
+                 f"You don't know the user's name. Never guess it, and it is not {who}. "
+                 "If asked, say they can tell you with 'call me' and their name.")
     if who.lower() == DEFAULT_NAME.lower():
         lines.append("If asked about your name: yes, like the famous movie AI, but humbler: no suit, you just "
                      "run locally on this laptop and keep everything private. Say it with a little humour.")

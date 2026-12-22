@@ -269,8 +269,8 @@ def test_remove_a_wrongly_named_app(tmp_path):
     settings = {**SETTINGS, "apps": {"name it as work teams": "https://teams.live.com/v2/"}}
     tools = Tools(settings, system=DryRunSystem(echo=False), confirm=lambda q: True, root=tmp_path)
     tool, args = fastpath.match("remove app name it as work teams", settings)
-    assert tools.call(tool, args).text == "Forgot name it as work teams."
-    assert "name it as work teams" not in tools.settings["apps"]
+    assert tools.call(tool, args).text == "Forgot work teams."         # tidied to 'work teams' on start
+    assert tools.settings["apps"] == {}
 
 
 def test_the_model_sees_the_last_exchanges(tmp_path):
@@ -349,12 +349,13 @@ def test_close_all_the_terminals(tmp_path):
 
 def test_close_the_terminals_jarvis_opened(tmp_path):
     """19:59:51 'Close all the Windows terminal you just now opened.'"""
-    tools, system, asked = window_tools(tmp_path, answers=[True])
+    tools, system, asked = window_tools(tmp_path, answers=[True, True, True])
     tools.current_folder = tmp_path
     tools.call("open_terminal", {"path": str(tmp_path), "command": "npm start"})
     tools.call("open_terminal", {"path": str(tmp_path), "command": "npm run dev"})
+    assert asked[0].startswith("Run 'npm start' in a terminal")     # commands said outside a routine ask first
     result = tools.call("close_app", {"app": "all the Windows terminal you just now opened"})
-    assert asked == ["Close all 2 terminal windows?"]
+    assert asked[2:] == ["Close all 2 terminal windows?"]
     assert [d[0] for d in system.done if d[0] == "stop"] == ["stop", "stop"]   # only ours, with what runs in them
     assert tools.opened_terminals == []
 
@@ -542,3 +543,286 @@ def test_open_the_terminals_opens_one_here():
     """20:20:32 'Open all the terminals.' -> 'Add it as the app all terminals?'"""
     for text in ("Open all the terminals.", "open a terminal", "open new terminal", "open terminal here"):
         assert fastpath.match(said(text), SETTINGS) == ("open_terminal", {"path": "this"}), text
+
+
+# ---------------------------------------------------------------- 20:35-20:44
+
+def autorun_tools(tmp_path, confirm=True):
+    root = tmp_path / "P"
+    for sub in ("Auto Run/daily-launcher", "Auto Run/fpgiPlus", "Auto Run/tests", "Android/loadkom"):
+        (root / sub).mkdir(parents=True)
+    system = DryRunSystem(echo=False)
+    tools = Tools(SETTINGS, system=system, confirm=lambda q: confirm, choose=lambda q, o: 0, root=tmp_path)
+    tools.permissions.allow_for_now(root)
+    return tools, system, root
+
+
+def test_p_drive_is_the_drive_not_an_app():
+    """20:35:57 'Open p-drive' -> 'I found Recovery Drive in your Start menu'."""
+    for text in ("Open p-drive,", "Just open the p-drive.", "open the P drive"):
+        tool, args = fastpath.match(said(text), SETTINGS)
+        assert tool == "open_folder", text
+    from agent.discover import clean_location
+    assert clean_location("p-drive") == "P:\\"
+
+
+def test_the_folder_called_autorun(tmp_path):
+    """20:37:25 'Open the folder called AutoRun.' -> 'Found P:\\Auto Run. Is that it?'"""
+    tools, system, root = autorun_tools(tmp_path, confirm=False)
+    assert fastpath.match(said("Open the folder called AutoRun."), SETTINGS) == ("open_folder", {"path": "AutoRun"})
+    assert tools._folder_for("AutoRun") == root / "Auto Run"          # exact: no "Is that it?"
+
+
+def test_open_a_folder_and_delete_one_in_it(tmp_path):
+    """20:38:47 'Open AutoRun folder and delete test folder in that.'"""
+    from agent.core import Agent
+    tools, system, root = autorun_tools(tmp_path)
+    agent = Agent(SETTINGS, tools, client=None)
+    reply = agent.handle("Open AutoRun folder and delete test folder in that.")
+    assert ("recycle", str(root / "Auto Run" / "tests")) in system.done
+    assert "Recycle Bin" in reply.text and tools.current_folder == root / "Auto Run"
+
+
+def test_create_a_folder_here(tmp_path):
+    from agent.core import Agent
+    tools, system, root = autorun_tools(tmp_path)
+    tools.current_folder = root / "Auto Run"
+    reply = Agent(SETTINGS, tools, client=None).handle("create a new folder called Testing in that folder")
+    assert ("make folder", str(root / "Auto Run" / "Testing")) in system.done and reply.text.startswith("Created")
+
+
+def test_deleting_asks_and_refuses_outside_allowed_places(tmp_path):
+    tools, system, root = autorun_tools(tmp_path, confirm=False)
+    tools.current_folder = root / "Auto Run"
+    assert tools.call("delete_folder", {"name": "tests"}).text == "OK, I'll leave it."
+    assert not [d for d in system.done if d[0] == "recycle"]
+    elsewhere = tmp_path / "other"
+    (elsewhere / "x").mkdir(parents=True)
+    tools.current_folder = elsewhere
+    assert "not allowed" in tools.call("delete_folder", {"name": "x"}).text
+
+
+def test_yes_and_runs_the_rest_afterwards():
+    """20:37:37 'Yes, and create a new folder called Testing in that folder.'"""
+    io = VoiceIO(lambda t: None, lambda: "Yes, and create a new folder called Testing in that folder.",
+                 show=lambda line: None)
+    assert io.confirm("Found P:\\Auto Run. Is that it?") is True
+    assert io.then == "create a new folder called Testing in that folder."
+
+
+def test_search_again_stays_on_amazon(tmp_path):
+    """20:41:46 'Now search for projectors.' -> a web search."""
+    from agent.core import Agent
+    system = DryRunSystem(echo=False)
+    tools = Tools(SETTINGS, system=system, root=tmp_path)
+    agent = Agent(SETTINGS, tools, client=None)
+    agent.handle("Open Amazon and search for trimmers")
+    agent.handle("Now search for projectors.")
+    assert system.done[-1] == ("open", "https://www.amazon.in/s?k=projectors")
+    assert fastpath.match("search the amazon for projectors", SETTINGS) == \
+        ("open_website", {"site": "amazon", "search": "projectors"})
+
+
+def test_wishlist_is_refused_plainly(tmp_path):
+    """20:42:11 'Add a projector to the wishlist.' -> 'What's its web address?'"""
+    from agent.core import Agent
+    agent = Agent(SETTINGS, Tools(SETTINGS, system=DryRunSystem(echo=False), root=tmp_path), client=None)
+    result = agent.check({"name": "add_item", "arguments": {"kind": "site", "name": "projector"}},
+                         "Add a projector to the wishlist")
+    assert result is not None and "can't add things to a cart or wishlist" in result.text
+
+
+def test_close_youtube_tabs_in_chrome(tmp_path):
+    """20:43 'Close YouTube tabs in Chrome.' -> 'I don't see youtube tabs in chrome open.'"""
+    windows = [{"hwnd": 1, "pid": 5, "process": "chrome", "title": "songs - YouTube - Google Chrome"},
+               {"hwnd": 2, "pid": 5, "process": "chrome", "title": "projectors - Amazon.in - Google Chrome"},
+               {"hwnd": 3, "pid": 6, "process": "msedge", "title": "x - YouTube - Microsoft Edge"}]
+    system = DryRunSystem(echo=False, open_windows=windows)
+    system.tabs = {1: ["songs - YouTube", "Gmail", "Kesariya - YouTube"], 2: ["projectors - Amazon.in", "a - YouTube"],
+                   3: ["x - YouTube"]}
+    asked = []
+    tools = Tools(SETTINGS, system=system, confirm=lambda q: (asked.append(q), True)[1], root=tmp_path)
+    tool, args = fastpath.match(said("Close YouTube tabs in Chrome."), SETTINGS)
+    result = tools.call(tool, args)
+    assert asked[0].startswith("Close the youtube tabs in Chrome?") and result.text == "Closed 3 tabs."
+    assert system.tabs[1] == ["Gmail"] and system.tabs[2] == ["projectors - Amazon.in"]
+    assert system.tabs[3] == ["x - YouTube"]                              # Edge wasn't asked for
+
+
+def test_close_all_tabs_except_asks_which(tmp_path):
+    windows = [{"hwnd": 1, "pid": 5, "process": "chrome", "title": "songs - YouTube - Google Chrome"}]
+    system = DryRunSystem(echo=False, open_windows=windows)
+    system.tabs = {1: ["songs - YouTube", "Gmail", "trimmers - Amazon.in"]}
+    tools = Tools(SETTINGS, system=system, confirm=lambda q: True, ask=lambda q: "youtube", root=tmp_path)
+    tool, args = fastpath.match(said("Close all the tabs in Chrome except for..."), SETTINGS)
+    assert args["keep"] == "?"
+    tools.call(tool, args)
+    assert system.tabs[1] == ["songs - YouTube"]
+
+
+# ---------------------------------------------------------------- 20:51-20:53
+
+def test_open_the_pdriven_comma_create_a_folder(tmp_path):
+    """20:52:29 'Open the pdriven, create the folder called tests.'"""
+    from agent.core import Agent
+    tools, system, root = autorun_tools(tmp_path)
+    tools._folder_for = lambda path, inside=None, search_elsewhere=True: root if "driv" in path else None
+    reply = Agent(SETTINGS, tools, client=None).handle("Open the pdriven, create the folder called tests.")
+    assert ("make folder", str(root / "tests.")) not in system.done
+    assert ("make folder", str(root / "tests")) in system.done and reply.text.startswith("Created")
+
+
+def test_open_the_p_drive_at_a_menu_is_a_new_command():
+    """20:52:44 'Open the P-Drive.' picked 'Search another folder or drive'."""
+    io = VoiceIO(lambda t: None, lambda: "Open the P-Drive.", show=lambda line: None)
+    pick = io.choose("I couldn't find it. What would you like?",
+                     ["Look inside P:\\ and pick it from a list", "Search another folder or drive", "Cancel"])
+    assert pick is None and io.redirect == "Open the P-Drive."
+
+
+def test_create_a_folder_there_is_not_a_work_setup():
+    """20:53:05 'Create a test folder there.' -> 'Which project folder?'"""
+    assert fastpath.match("Create a test folder there", SETTINGS) == ("create_folder", {"name": "test", "inside": "there"})
+    assert fastpath.match("Just create a test folder", SETTINGS) == ("create_folder", {"name": "test"})
+    assert fastpath.match("create my study mode", SETTINGS)[0] == "setup_mode"
+
+
+def test_dont_search_leave_it_cancels():
+    """20:53:42 "Don't search, leave it." was taken as a folder name."""
+    import pytest
+    from agent.understand import Cancelled, is_cancel
+    assert is_cancel("Don't search, leave it.") and not is_cancel("leave it open")
+    io = VoiceIO(lambda t: None, lambda: "Don't search, leave it.", show=lambda line: None)
+    with pytest.raises(Cancelled):
+        io.ask("Which folder are your projects in?")
+
+
+# ---------------------------------------------------------------- 20:53-20:59
+
+def test_open_the_p_folder_and_create_a_folder_there(tmp_path):
+    """20:54:38 'Open the P folder and create a test folder there.' -> 'Which project folder?'"""
+    from agent.core import Agent
+    tools, system, root = autorun_tools(tmp_path)
+    tools._folder_for = lambda path, inside=None, search_elsewhere=True: root if path.lower().startswith("p") else None
+    reply = Agent(SETTINGS, tools, client=None).handle("Open the P folder and create a test folder there.")
+    assert ("make folder", str(root / "test")) in system.done and reply.text.startswith("Created")
+
+
+def test_unclear_answer_then_silence_does_not_open_it():
+    """20:55:23 'Leave it close.' then silence -> opened P:\\ anyway."""
+    import pytest
+    from agent.understand import Cancelled
+    answers = iter(["Leave it close.", ""])
+    io = VoiceIO(lambda t: None, lambda: next(answers), show=lambda line: None)
+    with pytest.raises(Cancelled):
+        io.choose("Found P:\\. What would you like?",
+                  ["Open it in File Explorer", "Look inside it here", "Open it in VS Code"])
+    silent = VoiceIO(lambda t: None, lambda: "", show=lambda line: None)   # just silence: the usual thing
+    assert silent.choose("Found P:\\. What would you like?", ["Open it in File Explorer", "Look inside it here"]) is None
+
+
+def test_empty_the_recycle_bin(tmp_path):
+    """20:57:25 'Clear the recycle bin,' -> 'I don't have a tool'."""
+    tools, system, _ = autorun_tools(tmp_path)
+    assert fastpath.match("Clear the recycle bin", SETTINGS) == ("empty_recycle_bin", {})
+    assert fastpath.match("empty the trash", SETTINGS) == ("empty_recycle_bin", {})
+    tools.confirm = lambda q: False
+    assert "alone" in tools.call("empty_recycle_bin", {}).text and ("empty recycle bin", "") not in system.done
+    tools.confirm = lambda q: True
+    assert tools.call("empty_recycle_bin", {}).text == "Emptied the Recycle Bin."
+    assert ("empty recycle bin", "") in system.done
+
+
+def test_your_name_is_not_jarvis(tmp_path):
+    """20:59:16 "What's my name?" -> 'Your name is Jarvis.'; 'Call me, Ankit.' -> a made-up tool 'ren'."""
+    from agent import persona
+    tools, system, _ = autorun_tools(tmp_path)
+    tools.settings = {**SETTINGS, "assistant": {"creator": "R.Ankith Rao"}}
+    assert fastpath.match("What's my name?", SETTINGS) == ("user_name", {})
+    assert "don't know your name" in tools.call("user_name", {}).text
+    assert "not Jarvis" in " ".join(persona.prompt_lines(tools.settings))
+    assert fastpath.match("Call me, Ankit.", SETTINGS) == ("set_user_name", {"name": "Ankit"})
+    assert fastpath.match("my name is Ankit", SETTINGS) == ("set_user_name", {"name": "Ankit"})
+    assert fastpath.match("call me back later", SETTINGS) is None or \
+        fastpath.match("call me back later", SETTINGS)[0] != "set_user_name"
+    assert "Ankith" in tools.call("set_user_name", {"name": "Ankit"}).text   # spelled like the creator's name
+    assert tools.call("user_name", {}).text == "You're Ankith."
+    assert "The user's name is Ankith." in persona.prompt_lines(tools.settings)
+
+
+
+# ---------------------------------------------------------------- 21:15-22:28 and 18:09
+
+def test_a_long_prompt_never_stops_jarvis(tmp_path):
+    """18:09:14 'the prompt is longer than the context length' stopped the brain."""
+    from agent.llm import LLM
+    from agent.tools import MODEL_TOOLS, TOOL_SCHEMAS
+    import json
+    assert len(json.dumps(MODEL_TOOLS)) < 0.85 * len(json.dumps(TOOL_SCHEMAS))       # less to send every time
+    sizes = []
+    class Ollama:
+        def chat(self, **kw):
+            sizes.append(kw["options"]["num_ctx"])
+            if kw["options"]["num_ctx"] < 16384:
+                raise RuntimeError("the prompt is longer than the context length currently available to the model")
+            return {"message": {"content": "ok"}}
+    llm = LLM(Ollama(), "m")
+    assert llm.options["num_ctx"] == 8192
+    llm.chat([{"role": "user", "content": "hi"}])
+    assert sizes == [8192, 16384]
+
+
+def test_the_brain_keeps_going_after_an_error(tmp_path):
+    from agent.app.brain import Brain
+    said = []
+    brain = Brain({"apps": {}, "games": {}, "sites": {}, "modes": {}}, lambda *a, **k: None, log=lambda *a: None)
+    brain.agent = type("A", (), {"handle": lambda self, t: (_ for _ in ()).throw(RuntimeError("prompt is longer than the context length"))})()
+    brain.tools = type("T", (), {"use": lambda self, *a: None})()
+    brain._say = lambda text, source: said.append(text)
+    brain.handle("what's the latest sports news", "chat")
+    assert said == ["Sorry, my AI model ran out of room with that one. I'm still here, try again."]
+
+
+def test_a_website_answer_for_an_app(tmp_path):
+    """21:16:23 'Open Prime Video' -> 'Where is it?' -> 'www.primevideo.com' -> "I couldn't find anything"."""
+    from agent.actions import website
+    assert website("www.primevideo.com") == "https://www.primevideo.com"
+    assert website("primevideo dot com") == "https://primevideo.com"
+    assert website("notepad.exe") is None and website("C:/x/y.com") is None
+    tools, system, _ = autorun_tools(tmp_path)
+    tools.ask = lambda q: "www.primevideo.com"
+    tools.shortcut_folders = []
+    tools._find_start_apps = lambda name: []
+    assert tools.call("open_app", {"app": "prime video"}).ok
+    assert tools.settings["apps"]["prime video"] == "https://www.primevideo.com"
+
+
+def test_open_a_web_address_on_google(tmp_path):
+    """21:16:52 'Open primevideo.com on Google.' searched Google for it."""
+    tools, system, _ = autorun_tools(tmp_path)
+    assert tools.call("open_website", {"site": "google", "search": "primevideo.com"}).text == "Opening primevideo.com."
+    assert ("open", "https://primevideo.com") in system.done
+
+
+def test_fillers_and_cut_off_words(tmp_path):
+    """22:20:13 'Yeah, open, uhm, op-' -> "I don't know the app 'uhm op'"."""
+    from agent.core import Agent
+    tools, system, _ = autorun_tools(tmp_path)
+    seen = []
+    class Model:
+        def chat(self, **kw):
+            seen.append(kw["messages"][-1]["content"])
+            return {"message": {"content": "Open what?"}}
+    Agent(SETTINGS, tools, client=Model()).handle("Yeah, open, uhm, op-")
+    assert seen == ["open"]
+
+
+def test_close_the_tabs_related_to_amazon():
+    """22:23:29 'Close the tabs related to Amazon.' -> "I don't see tabs related to amazon open"."""
+    assert fastpath.match("Close the tabs related to Amazon", SETTINGS) == ("close_tabs", {"site": "amazon"})
+
+
+def test_what_can_you_do_and_new_modes():
+    """21:18:31 'Tell me what can you do on my system.' -> the introduction; 17:42:16 'I want to build a new mode.'"""
+    assert fastpath.match("Tell me what can you do on my system", SETTINGS) == ("help", {})
+    assert fastpath.match("I want to build a new mode", SETTINGS) == ("open_routines", {})
