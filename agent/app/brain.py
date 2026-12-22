@@ -34,6 +34,23 @@ FOLLOW_UP_DONE = re.compile(r"^\W*(?:(?:no+|nope|nah|okay|ok)\W+)?(?:no+|nope|na
                             re.I)
 
 
+# what to say before listening again after something was done: the first time, then later times
+FOLLOW_UP_FIRST = "Anything else?"
+FOLLOW_UP_LATER = ("What next?", "Anything more?", "Anything else?")
+
+
+def follow_up_prompt(last_reply, did_something, round_):
+    """What to say before listening again, or None to listen without a word.
+
+    His reply asked something ("How about you?"): it waits for the answer, so no "Anything
+    else?" on top of it. A plain answer or a chat: just listen (the ring and "Listening..."
+    show it). Only after doing something: "Anything else?", then varied, so it isn't the same
+    words every time."""
+    if (last_reply or "").rstrip().endswith("?") or not did_something:
+        return None
+    return FOLLOW_UP_FIRST if round_ == 0 else FOLLOW_UP_LATER[(round_ - 1) % len(FOLLOW_UP_LATER)]
+
+
 class Brain:
     def __init__(self, settings, emit, load_agent=None, load_voice=None, log=print, retry_seconds=10):
         self.settings = settings
@@ -48,6 +65,7 @@ class Brain:
         self.wakeup = threading.Event()      # nudges the worker out of a wait
         self.state = "starting"
         self.last_cancelled = False
+        self.last_reply, self.last_did_something = "", False   # for the follow-up after a spoken command
         self.near_try = self.near_frame = -100.0          # wake word near-misses (see _woke)
         self.mic_test = threading.Event()    # "Test microphone" from the menu
         self._answers = {}
@@ -419,14 +437,22 @@ class Brain:
         if not v.get("follow_up", True):
             return
         seconds = float(v.get("follow_up_seconds", 6))
+        prompted = 0
         for _ in range(20):                         # a long conversation still ends somewhere
             if self.quitting.is_set() or self.asleep.is_set() or not self.inbox.empty() or self.last_cancelled:
                 return
-            self._speak("Anything else?", quiet=True)
+            asked_me = (self.last_reply or "").rstrip().endswith("?")
+            prompt = follow_up_prompt(self.last_reply, self.last_did_something, prompted)
+            if prompt:
+                self._speak(prompt, quiet=True)
+                prompted += 1
             text = self._hear(start_timeout=seconds)
             if not text:
                 self.log("   (follow-up: nothing more)")
                 return
+            if asked_me:                            # "How about you?" "I'm good": an answer, not "I'm done"
+                self.handle(text, "voice")
+                continue
             if FOLLOW_UP_DONE.match(text) or (len(text.split()) == 1 and not COMMAND.match(text)):
                 self.emit("heard", text=text, source="voice")
                 self._speak("Okay.", quiet=True)
@@ -477,6 +503,7 @@ class Brain:
         self.emit("heard", text=text, source=source)
         self.log(f"you ({source})> {text}")
         self.last_cancelled = False
+        self.last_reply, self.last_did_something = "", False
         if wants_goodbye(text):
             self._say("Goodbye.", source)
             self.quitting.set()
@@ -532,6 +559,8 @@ class Brain:
         if io is not None and io.redirect:       # "open WhatsApp" given as an answer: do that instead
             self.handle(io.redirect, source)
             return
+        self.last_reply = reply.text or ""
+        self.last_did_something = any(getattr(r, "ok", False) for _, _, r in reply.actions)
         self._say(reply.text, source)
         if io is not None and io.then:           # "yes, and create a folder…": now the rest
             self.handle(io.then, source)

@@ -3,6 +3,60 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.3 – Modern setup and uninstall windows (2026-12-23)
+
+### Added
+- **An uninstall window.** `Uninstall Jarvis.cmd` (and the Uninstall shortcut, and Settings >
+  Apps > Uninstall) opens a window in the same style as the setup window, in three pages:
+  - **Confirm**: what gets removed, with choices: delete the Jarvis folder, keep a copy of your
+    settings and routines in Documents, and also delete the AI model. A developer copy (a git
+    folder) is never deleted.
+  - **Uninstalling**: each step ticks off (or shows as skipped), with a progress bar.
+  - **Goodbye**: "Sorry to see you go", a note from Ankith asking what went wrong, with links to
+    GitHub issues and LinkedIn, and where to get Jarvis again.
+  If you chose to delete the folder, **it is deleted right away**, before the window closes.
+  `Uninstall Jarvis.cmd /console` still uninstalls in the console.
+
+### Changed
+- **Smoother setup window.** The steps on the left are drawn circles on a line, which fill in as
+  each step finishes, with a turning ring on the current step. The progress bar glides to each
+  new value, with a soft shine while it works. The cards slide and fade in rather than jumping,
+  with dots to show which card is showing.
+- The setup and uninstall windows share one toolkit, `scripts\ui_common.ps1`.
+- **Tick boxes drawn to match**: rounded, filling with the accent colour, with a tick that
+  draws itself; they no longer sit on a darker band inside a card.
+- **"Anything else?" only when it makes sense.** After a spoken command Jarvis asked "Anything
+  else?" every time, even right after asking you something ("How about you?"). Now, after his
+  own question he just listens for your answer, and "I'm good" is taken as that answer rather
+  than as "I'm done". After a plain answer or a chat he listens quietly (the ring shows it).
+  Only after doing something does he ask, and then in different words each time.
+
+### Fixed
+- **The "!" on "Python packages" in test builds**: they were built without `requirements.lock`,
+  so the packages weren't installed at the exact, hash-checked versions.
+- **The setup window is a three-page installer**, like a modern app's:
+  - **Welcome**: where Jarvis installs, the download size, how long it takes and your free disk
+    space, with two choices (a Desktop shortcut, start at sign-in). Nothing starts until
+    **Install**. It warns if the folder is in **OneDrive** (which would upload 6 GB and can lock
+    files) or the disk is too full.
+  - **Installing**: the steps on the left, the current step with its own detail, a rounded
+    progress bar, and the cards.
+  - **Finished**: a tick, how long it took, **Start Jarvis now** and **Finish**.
+- A dark title bar; rounded buttons, cards and progress bar; and **its own taskbar icon** (the
+  orb), not PowerShell's.
+- **Repair Jarvis** opens it as "Repair Jarvis", saying your settings and routines are kept.
+- **A note from Ankith** among the cards, with a link to connect on LinkedIn, and "Made by
+  R.Ankith Rao" on the last page.
+- The installer has `-NoDesktop` and `-NoStartup` for the welcome page's choices.
+
+- **The setup window didn't appear** on some PCs: only a console flashed. `Install Jarvis.cmd`
+  starts the window hidden, so that no console shows, and Windows then also hid the first window
+  the setup showed: the setup window itself. It now shows itself explicitly, in front.
+- **The orb in the setup window's header showed as noise**: it now comes from a plain PNG
+  (`assets\jarvis.png`), since .NET can't read the compressed images inside the .ico.
+- The setup window keeps a log, `logs\setup-window.log`, so a problem that stops it from showing
+  can still be found.
+
 ## v1.1.2 – The setup window (2026-12-23)
 
 v1.1.1 was released without the setup window; this release adds it.
