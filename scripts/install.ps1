@@ -121,7 +121,7 @@ if (-not $Online) { Warn 'no internet connection: only steps that are already do
 
 # Files from a downloaded zip carry a "came from the internet" mark, and Windows then asks
 # about every script. They are the files you chose to install, so clear the mark once.
-Get-ChildItem -Path $Root -Recurse -File -ErrorAction SilentlyContinue |
+Get-ChildItem -Path $Root -Recurse -File -Force -ErrorAction SilentlyContinue |      # -Force: hidden ones too
     Where-Object { $_.FullName -notlike '*\.venv\*' } | Unblock-File -ErrorAction SilentlyContinue
 
 # ------------------------------------------------------------------ 1. Python
@@ -299,6 +299,14 @@ $Uninstaller = Join-Path $Root 'Uninstall Jarvis.cmd'
 $Cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
 New-Shortcut (Join-Path $Root 'Jarvis.lnk')
 New-Shortcut (Join-Path $Root 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis' $UninstallIcon
+# Repair: the same setup again; it puts back anything missing and skips what's fine
+$SetupWindow = Join-Path $Root 'scripts\setup_window.ps1'
+$Powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+New-Shortcut (Join-Path $Root 'Repair Jarvis.lnk') $Powershell ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $SetupWindow + '" -Launch') 'Repair Jarvis: install anything missing again'
+# Install Jarvis.cmd isn't needed once he's installed (Repair Jarvis does the same, with an
+# icon): hide it. Uninstall Jarvis.cmd stays in sight. Uninstalling shows Install again.
+$InstallCmd = Join-Path $Root 'Install Jarvis.cmd'
+if (Test-Path -LiteralPath $InstallCmd) { try { (Get-Item -LiteralPath $InstallCmd -Force).Attributes = 'Hidden, Archive' } catch { } }
 New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis' $UninstallIcon
 # the folder itself shows the Jarvis icon
 try {
@@ -307,7 +315,7 @@ try {
     Set-Content -Path $Ini -Encoding Unicode -Value "[.ShellClassInfo]`r`nIconResource=assets\jarvis.ico,0`r`nInfoTip=Jarvis, your local voice assistant"
     attrib +s +h $Ini
     attrib +r $Root
-    Ok 'Jarvis and Uninstall shortcuts (with icons) in this folder and the Start menu'
+    Ok 'Jarvis, Repair Jarvis and Uninstall Jarvis shortcuts (with icons) in this folder; Jarvis and Uninstall in the Start menu'
 } catch { Warn "could not give the folder its icon: $($_.Exception.Message)" }
 
 # In Settings > Apps > Installed apps, with its icon and an Uninstall button (for this user only)

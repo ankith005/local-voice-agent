@@ -22,10 +22,14 @@ $links = @(
     (Join-Path ([Environment]::GetFolderPath('Startup')) 'Shiro.lnk'),
     (Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall Jarvis.lnk'),
     (Join-Path $Root 'Jarvis.lnk'),
-    (Join-Path $Root 'Uninstall Jarvis.lnk')
+    (Join-Path $Root 'Uninstall Jarvis.lnk'),
+    (Join-Path $Root 'Repair Jarvis.lnk')
 )
 foreach ($link in $links) { Remove-Item $link -ErrorAction SilentlyContinue }
 Write-Host '  OK  shortcuts removed (Start menu, Desktop, sign-in)' -ForegroundColor Green
+# the installer hid Install Jarvis.cmd: show it again, to reinstall from this folder
+$InstallCmd = Join-Path $Root 'Install Jarvis.cmd'
+if (Test-Path -LiteralPath $InstallCmd) { try { (Get-Item -LiteralPath $InstallCmd -Force).Attributes = 'Archive' } catch { } }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis' -Recurse -ErrorAction SilentlyContinue
 Write-Host '  OK  removed from Settings > Apps' -ForegroundColor Green
 

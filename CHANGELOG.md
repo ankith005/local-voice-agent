@@ -21,6 +21,9 @@ v1.1.1 was released without the setup window; this release adds it.
   console installer is still there: `Install Jarvis.cmd /console`.
 
 ### Changed
+- **A tidier Jarvis folder after installing**: `Install Jarvis.cmd` is hidden, and a **Repair
+  Jarvis** shortcut (the setup again, putting back anything missing) sits next to **Jarvis** and
+  **Uninstall Jarvis**. Uninstalling shows `Install Jarvis.cmd` again.
 - **The model download shows real progress**, "1.2 of 3.4 GB (35%)", through Ollama's own API.
 - **Download size**: the README and the setup window say about 6 GB for a first install (Ollama alone
   is about 2 GB), not 4 to 5 GB.

@@ -35,7 +35,7 @@ install takes a while, because it downloads about 6 GB:
 | 3 | [Ollama](https://ollama.com), which runs the AI model (if you don't have it) | ~2 GB |
 | 4 | The AI model (`qwen3.5:4b`) | ~3 GB |
 | 5 | The voice files: wake word, speech recognition, Jarvis's voice | ~600 MB |
-| 6 | Shortcuts with the Jarvis icon: Start menu, Desktop, start when you sign in, and **Jarvis** / **Uninstall Jarvis** in his folder; the folder gets his icon; he's listed in **Settings → Apps** | |
+| 6 | Shortcuts with the Jarvis icon: Start menu, Desktop, start when you sign in, and **Jarvis** / **Repair Jarvis** / **Uninstall Jarvis** in his folder (`Install Jarvis.cmd` is then hidden; Repair Jarvis does the same); the folder gets his icon; he's listed in **Settings → Apps** | |
 
 When it's done, press **Start Jarvis**: he appears as a glowing orb at the bottom right of your
 screen. Prefer a plain console? Run `Install Jarvis.cmd /console`. Nothing needs

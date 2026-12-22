@@ -152,3 +152,11 @@ def test_setup_window_follows_an_install():
     assert "g5=!" in out and "pinned=True" in out                       # a warning; Ollama's card
     assert "state=done title=Jarvis is ready" in out and "primary=Start Jarvis bar=468" in out
     assert "state=failed title=Setup stopped" in out and "primary=Try again" in out
+
+
+def test_after_installing_the_folder_shows_shortcuts_not_scripts():
+    install = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
+    assert "Repair Jarvis.lnk" in install and "setup_window.ps1" in install and "'Hidden, Archive'" in install
+    assert "-Recurse -File -Force" in install          # a hidden file is still unblocked on the next run
+    uninstall = (ROOT / "scripts" / "uninstall.ps1").read_text(encoding="ascii")
+    assert "Repair Jarvis.lnk" in uninstall and "Attributes = 'Archive'" in uninstall
