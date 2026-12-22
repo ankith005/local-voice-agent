@@ -46,6 +46,8 @@ private, and you can check that what you downloaded is genuine. See SECURITY.md.
   without `requirements.lock`.
 
 ### Changed
+- **README**: the minimum requirements now include RAM (8 GB, 16 GB recommended) and that
+  installing needs internet.
 - **No import loops** (found by CodeQL): `normalize` and `lookup` moved to `agent/names.py`, and
   hiding secrets moved to `agent/redact.py`. The modules no longer import each other in a circle.
 - **Code-scanning tidy-ups**: every deliberately empty `except` says why, unused imports removed,

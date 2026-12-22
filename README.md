@@ -47,8 +47,8 @@ kept in `logs\install.log`.
 > doesn't let `.cmd` files have their own icon. After installing, use the **Jarvis** and
 > **Uninstall Jarvis** shortcuts next to them, which do.
 
-**What you need:** Windows 10 or 11, about **10 GB** of free disk space, and a microphone
-for voice. An NVIDIA graphics card with 6 GB or more is recommended (Jarvis was built on an
+**What you need:** Windows 10 or 11 (64-bit), about **10 GB** of free disk space, **8 GB RAM**
+(16 GB recommended), and a microphone for voice (or just type). Internet is needed to install. An NVIDIA graphics card with 6 GB or more is recommended (Jarvis was built on an
 RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
 
 ## Using Jarvis
