@@ -52,9 +52,51 @@ def face(size=256, ring=None):           # kept for older callers
     return render_orb("listening", 0.4, size)
 
 
-def write_ico(path):
+ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+
+
+def fade_edges(image, inner=0.40, outer=0.49):
+    """Fade the glow out before it reaches the edge. Cut off by the square, a faint glow
+    shows as a box around the orb (on the desktop, in Start and when the icon is selected)."""
+    from PIL import Image, ImageChops, ImageDraw  # noqa: PLC0415
+    w = image.width
+    mask = Image.new("L", image.size, 0)
+    d = ImageDraw.Draw(mask)
+    steps = 40
+    for i in range(steps, -1, -1):
+        r = (inner + (outer - inner) * i / steps) * w
+        d.ellipse((w / 2 - r, w / 2 - r, w / 2 + r, w / 2 + r), fill=int(255 * (1 - i / steps)))
+    alpha = ImageChops.multiply(image.getchannel("A"), mask)
+    image.putalpha(alpha)
+    return image
+
+
+def app_icon_image(size=256):
+    return fade_edges(render_orb("listening", 0.4, size))
+
+
+def uninstall_icon_image(size=256):
+    """The orb asleep (grey) with a red minus: clearly not the app itself."""
+    from PIL import ImageDraw  # noqa: PLC0415
+    image = fade_edges(render_orb("asleep", 0.4, size))
+    d = ImageDraw.Draw(image)
+    r = size * 0.19
+    cx, cy = size * 0.74, size * 0.74
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(226, 59, 59, 255), outline=(255, 255, 255, 255),
+              width=max(2, size // 40))
+    bar_w, bar_h = r * 1.1, max(2, r * 0.32)
+    d.rounded_rectangle((cx - bar_w / 2, cy - bar_h / 2, cx + bar_w / 2, cy + bar_h / 2), radius=bar_h / 2,
+                        fill=(255, 255, 255, 255))
+    return image
+
+
+def write_ico(path, uninstall=None):
+    """The app icon at `path`; the uninstall icon too, next to it (uninstall.ico), unless
+    uninstall=False."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    render_orb("listening", 0.4, 256).save(path, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64),
-                                                         (128, 128), (256, 256)])
+    app_icon_image().save(path, sizes=ICO_SIZES)
+    if uninstall is not False:
+        target = Path(uninstall) if uninstall else path.with_name("uninstall.ico")
+        uninstall_icon_image().save(target, sizes=ICO_SIZES)
     return path
