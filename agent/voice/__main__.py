@@ -68,21 +68,72 @@ def get_voice(name, folder):
     return True
 
 
-def download(settings):
+def quiet_downloads():
+    """The download libraries print progress bars and harmless warnings (Hugging Face's
+    "symlinks" and "unauthenticated requests" notes). One clean line per file is enough."""
+    import logging
+    import os
+    import warnings
+    for name, value in (("HF_HUB_DISABLE_SYMLINKS_WARNING", "1"), ("HF_HUB_DISABLE_PROGRESS_BARS", "1"),
+                        ("HF_HUB_VERBOSITY", "error"), ("TQDM_DISABLE", "1"), ("HF_HUB_DISABLE_TELEMETRY", "1")):
+        os.environ.setdefault(name, value)
+    warnings.filterwarnings("ignore", module="huggingface_hub")
+    logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+
+
+def wake_files_present(name):
+    """openwakeword keeps its models inside the package: the wake word plus three helpers."""
+    try:
+        import openwakeword
+    except ImportError:
+        return False
+    folder = Path(openwakeword.__file__).parent / "resources" / "models"
+    needed = (name, "embedding_model", "melspectrogram")
+    return folder.is_dir() and all(any(folder.glob(f"{n}*.onnx")) for n in needed)
+
+
+def stt_present(model):
+    try:
+        from faster_whisper import download_model
+        download_model(model, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
+def download(settings, quiet=False):
+    """Get the voice files that aren't here yet. True when everything is ready."""
+    if quiet:
+        quiet_downloads()
     v = voice_settings(settings)
     print("Downloading the voice files. This is the only part of voice that uses the internet.\n")
-    get_voice(v["voice"], v["voices_folder"])
+    ok = get_voice(v["voice"], v["voices_folder"])
 
-    print(f"  ↓ wake word '{v['wake_word']}' …", end=" ", flush=True)
-    import openwakeword
-    openwakeword.utils.download_models(model_names=[v["wake_word"]])
-    print("done")
+    if wake_files_present(v["wake_word"]):
+        print(f"  ✓ wake word '{v['wake_word']}' (already here)")
+    else:
+        print(f"  ↓ wake word '{v['wake_word']}' …", end=" ", flush=True)
+        try:
+            import openwakeword
+            openwakeword.utils.download_models(model_names=[v["wake_word"]])
+            print("done")
+        except Exception as e:
+            print(f"couldn't download ({type(e).__name__})")
+            ok = False
 
-    print(f"  ↓ speech recognition '{v['stt_model']}' (the biggest, a few hundred MB) …", end=" ", flush=True)
-    from faster_whisper import download_model
-    download_model(v["stt_model"])
-    print("done")
-    print("\nAll voice files are ready. Next:  python -m agent.voice check")
+    if stt_present(v["stt_model"]):
+        print(f"  ✓ speech recognition '{v['stt_model']}' (already here)")
+    else:
+        print(f"  ↓ speech recognition '{v['stt_model']}' (the biggest, a few hundred MB) …", end=" ", flush=True)
+        try:
+            from faster_whisper import download_model
+            download_model(v["stt_model"])
+            print("done")
+        except Exception as e:
+            print(f"couldn't download ({type(e).__name__})")
+            ok = False
+    print("\nAll voice files are ready." if ok else "\nSome voice files are missing (no internet?).")
+    return ok
 
 
 # ---------------------------------------------------------------- checks
@@ -270,11 +321,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["download", "check", "try-voices"])
     ap.add_argument("part", nargs="?", choices=list(CHECKS), help="check one part only")
+    ap.add_argument("--quiet", action="store_true", help="download: no progress bars or library warnings")
     args = ap.parse_args(argv)
     settings = load_settings()
     try:
         if args.command == "download":
-            download(settings)
+            if not download(settings, quiet=args.quiet):
+                sys.exit(1)
             return
         if args.command == "try-voices":
             try_voices(settings)

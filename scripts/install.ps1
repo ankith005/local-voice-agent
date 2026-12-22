@@ -69,6 +69,21 @@ if (Test-Path $Manifest) {
     Write-Host '      OK  every file matches the release' -ForegroundColor Green
 }
 
+# ------------------------------------------------------------------ internet
+# Downloads need the internet; without it, say so plainly instead of a page of retry errors.
+function Test-Internet {
+    try {
+        Invoke-WebRequest -Uri 'https://pypi.org/simple/pip/' -Method Head -TimeoutSec 8 -UseBasicParsing | Out-Null
+        return $true
+    } catch { return $false }
+}
+$Online = Test-Internet
+function Need-Internet($what) {
+    if (-not $Online) {
+        Fail "no internet connection. Jarvis needs the internet once, to download $what. Connect to the internet and run Install Jarvis again. After that he works offline."
+    }
+}
+
 function Refresh-Path {
     # winget adds programs to PATH for NEW windows; this makes them visible in this one too
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
@@ -78,12 +93,16 @@ function Winget-Install($id, $what, [string[]]$extra = @()) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         Fail "$what is missing and winget is not available to install it. Install $what yourself, then run this again."
     }
+    Need-Internet $what
     Write-Host "      Installing $what (this can take a few minutes)..."
-    winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity @extra
+    # winget's own source only (not the Microsoft Store), and its licence text goes to a log
+    $wingetLog = Join-Path $Root 'logs\winget.log'
+    winget install --id $id -e --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity @extra *> $wingetLog
     Refresh-Path
 }
 
 Write-Host 'Installing Jarvis. You can leave this window alone; it closes by itself when done.' -ForegroundColor White
+if (-not $Online) { Warn 'no internet connection: only steps that are already done can be checked' }
 
 # Files from a downloaded zip carry a "came from the internet" mark, and Windows then asks
 # about every script. They are the files you chose to install, so clear the mark once.
@@ -128,19 +147,33 @@ if (Test-Path $VenvPy) {
 }
 
 # ------------------------------------------------------------------ 2. Python packages
-Step 2 'Python packages (the first time this downloads a few hundred MB)'
-& $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
+Step 2 'Python packages (the first time this takes 2 to 5 minutes and downloads a few hundred MB)'
+$PipLog = Join-Path $Root 'logs\pip.log'
+function Install-Packages([string[]]$pipArgs, $total) {
+    # scripts\pip_progress.py runs pip, keeps its output in logs\pip.log and shows one line of
+    # progress; its exit code says what went wrong (2 no internet, 3 a hash didn't match)
+    $extra = @()
+    if (-not $Online) { $extra += '--no-index' }       # offline: only check what's already installed
+    & $VenvPy (Join-Path $Root 'scripts\pip_progress.py') --total $total --log $PipLog @pipArgs @extra
+    switch ($LASTEXITCODE) {
+        0 { return }
+        2 { $script:Online = $false; Need-Internet 'the Python packages' }
+        3 { Fail "a downloaded package did not match its recorded fingerprint, so it was refused. Try again later; if it keeps happening, report it on GitHub. Details: $PipLog" }
+        default { Fail "installing the Python packages. Details: $PipLog" }
+    }
+}
+if ($Online) { & $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check 2>$null | Out-Null }
 if (Test-Path (Join-Path $Root 'requirements.lock')) {
     # exact versions, and pip refuses any file whose hash isn't the one recorded
     Write-Host '      requirements.lock (exact versions, checked by hash)'
-    & $VenvPy -m pip install --require-hashes -r requirements.lock --quiet --disable-pip-version-check
-    if ($LASTEXITCODE -ne 0) { Fail 'installing the packages (a package did not match its recorded hash, or the download failed)' }
+    $total = @(Select-String -Path (Join-Path $Root 'requirements.lock') -Pattern '^[A-Za-z0-9][^ ]*==').Count
+    # (the same as: pip install --require-hashes -r requirements.lock)
+    Install-Packages @('--require-hashes', '-r', 'requirements.lock') $total
 } else {
     Warn 'no requirements.lock (a developer copy): installing the newest allowed versions, not checked by hash'
     foreach ($file in 'requirements.txt', 'requirements-voice.txt', 'requirements-app.txt') {
         Write-Host "      $file"
-        & $VenvPy -m pip install -r $file --quiet --disable-pip-version-check
-        if ($LASTEXITCODE -ne 0) { Fail "installing the packages in $file" }
+        Install-Packages @('-r', $file) 0
     }
 }
 Ok 'packages installed'
@@ -158,11 +191,23 @@ function Test-Ollama {
     try { Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; return $true }
     catch { return $false }
 }
+function Close-OllamaWindow {
+    # Ollama's installer opens its welcome / sign-in window. Jarvis doesn't need an Ollama
+    # account, so close the window (Ollama itself keeps running in the tray).
+    for ($i = 0; $i -lt 15; $i++) {
+        $windows = @(Get-Process -Name 'ollama*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })
+        if ($windows.Count -gt 0) { $windows | ForEach-Object { $null = $_.CloseMainWindow() }; return }
+        Start-Sleep -Seconds 1
+    }
+}
+Write-Host '      Ollama is a free program that runs AI models on your own PC, so nothing you say'
+Write-Host '      leaves it. Jarvis uses it in the background; you never need to open it or sign in.'
 $Ollama = Find-Ollama
 if (-not $Ollama) {
     Winget-Install 'Ollama.Ollama' 'Ollama'
     $Ollama = Find-Ollama
     if (-not $Ollama) { Fail 'Ollama could not be installed. Get it from ollama.com, then run this again.' }
+    Close-OllamaWindow
 }
 Check-Signature $Ollama @('Ollama') 'Ollama'
 if (-not (Test-Ollama)) {
@@ -180,7 +225,8 @@ $have = & $Ollama list 2>$null | Select-String -SimpleMatch $Model
 if ($have) {
     Ok 'already downloaded'
 } else {
-    Write-Host '      Downloading (a few GB, once)...'
+    Need-Internet "the AI model ($Model)"
+    Write-Host '      Downloading (about 3 GB, once; this is the brain that runs on your PC)...'
     & $Ollama pull $Model
     if ($LASTEXITCODE -ne 0) { Fail "downloading $Model" }
     Ok 'downloaded'
@@ -188,21 +234,26 @@ if ($have) {
 
 # ------------------------------------------------------------------ 5. Voice files
 Step 5 'Voice files (wake word, speech recognition, the voice)'
-& $VenvPy -m agent.voice download
-if ($LASTEXITCODE -ne 0) { Warn 'voice files did not download; Jarvis will work by typing. Run this again later.' }
+& $VenvPy -m agent.voice download --quiet
+if ($LASTEXITCODE -ne 0) {
+    $why = if ($Online) { 'voice files did not download' } else { 'no internet, so the voice files could not download' }
+    Warn "$why; Jarvis will work by typing. Run Install Jarvis again when you're online."
+}
 else { Ok 'voice ready' }
 
 # ------------------------------------------------------------------ 6. Icon and shortcuts
 Step 6 'App icon and shortcuts'
 $Icon = Join-Path $Root 'assets\jarvis.ico'
-if (-not (Test-Path $Icon)) { & $VenvPy -m agent.app --make-icon | Out-Null }     # shipped; drawn only if missing
+$UninstallIcon = Join-Path $Root 'assets\uninstall.ico'
+if (-not (Test-Path $Icon) -or -not (Test-Path $UninstallIcon)) { & $VenvPy -m agent.app --make-icon | Out-Null }     # shipped; drawn only if missing
 if (-not (Test-Path $Icon)) { Warn 'could not draw the app icon; shortcuts will use a plain one' }
-function New-Shortcut($path, $target = $VenvPyw, $arguments = '-m agent.app', $description = 'Jarvis, your local voice assistant') {
+function New-Shortcut($path, $target = $VenvPyw, $arguments = '-m agent.app', $description = 'Jarvis, your local voice assistant', $icon = $Icon) {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
     $s.TargetPath = $target
     $s.Arguments = $arguments
     $s.WorkingDirectory = $Root
-    if (Test-Path $Icon) { $s.IconLocation = "$Icon,0" }
+    if (-not (Test-Path $icon)) { $icon = $Icon }
+    if (Test-Path $icon) { $s.IconLocation = "$icon,0" }
     $s.Description = $description
     $s.Save()
 }
@@ -221,8 +272,8 @@ Ok 'Start menu, Desktop, and start at sign-in'
 $Uninstaller = Join-Path $Root 'Uninstall Jarvis.cmd'
 $Cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
 New-Shortcut (Join-Path $Root 'Jarvis.lnk')
-New-Shortcut (Join-Path $Root 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis'
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis'
+New-Shortcut (Join-Path $Root 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis' $UninstallIcon
+New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall Jarvis.lnk') $Cmd ('/c "' + $Uninstaller + '"') 'Uninstall Jarvis' $UninstallIcon
 # the folder itself shows the Jarvis icon
 try {
     $Ini = Join-Path $Root 'desktop.ini'
@@ -239,7 +290,7 @@ $Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'
 try {
     New-Item -Path $Key -Force | Out-Null
     $values = @{
-        DisplayName = 'Jarvis (local voice assistant)'; DisplayVersion = "$Version"; Publisher = 'local-voice-agent'
+        DisplayName = 'Jarvis (local voice assistant)'; DisplayVersion = "$Version"; Publisher = 'R.Ankith Rao'
         InstallLocation = $Root; UninstallString = '"' + (Join-Path $Root 'Uninstall Jarvis.cmd') + '"'
         URLInfoAbout = 'https://github.com/ankith005/local-voice-agent'
     }

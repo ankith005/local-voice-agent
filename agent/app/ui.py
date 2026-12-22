@@ -287,18 +287,22 @@ class Bubbles(QWidget):
         self.layout_.setContentsMargins(6, 6, 6, 14)
         self.layout_.setSpacing(6)
         self.hide_timer = QTimer(self, singleShot=True, timeout=self.fade_out)
+        self.thinking_label = None
+        self.thinking_tick = 0
+        self.thinking_timer = QTimer(self, timeout=self._tick_thinking)
 
-    def add(self, text, mine):
+    def add(self, text, mine, kind=None):
+        self.stop_thinking(refit=False)            # a new line replaces "Thinking…"
         while self.layout_.count() >= 3:
             self.layout_.takeAt(0).widget().deleteLater()
+        kind = kind or ("mine" if mine else "reply")
         label = QLabel(text if len(text) < 400 else text[:400] + "…")
         label.setWordWrap(True)
-        label.setFont(QFont(FONT, 10))
-        natural = label.fontMetrics().horizontalAdvance(max(label.text().splitlines() or [""], key=len)) + 34
+        label.setFont(QFont(FONT, look.BUBBLE_FONT))
+        longest = "Thinking..." if kind == "thinking" else max(label.text().splitlines() or [""], key=len)
+        natural = label.fontMetrics().horizontalAdvance(longest) + 38
         label.setFixedWidth(min(look.BUBBLE_MAX_W, natural))   # a fixed width, or Qt squeezes wrapped text
-        label.setStyleSheet(
-            "QLabel { background: %s; color: %s; border: 1px solid %s; border-radius: 14px; padding: 8px 12px; }"
-            % (("#4c8dff", "white", "#3f7ef0") if mine else ("#ffffff", "#1f2328", "#e3e6ea")))
+        label.setStyleSheet(look.bubble_css(kind))
         self.layout_.addWidget(label, alignment=Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft)
         self.fit()
         self.reposition()
@@ -306,7 +310,50 @@ class Bubbles(QWidget):
             self.setWindowOpacity(0.0)
             self.show()
         self._animate(self.windowOpacity(), 1.0, slide=True)
-        self.hide_timer.start(int(look.bubble_seconds(text) * 1000))
+        if kind == "thinking":
+            self.hide_timer.stop()                 # stays until the answer (or 60 s, in case none comes)
+            self.hide_timer.start(60_000)
+        else:
+            self.hide_timer.start(int(look.bubble_seconds(text) * 1000))
+        return label
+
+    def thinking(self):
+        """A "Thinking…" bubble with moving dots, until the reply replaces it. It waits 0.6 s
+        first, so quick answers (opening an app) don't flash it."""
+        self.want_thinking = True
+        QTimer.singleShot(600, self._show_thinking)
+
+    def _show_thinking(self):
+        if not getattr(self, "want_thinking", False) or self.thinking_label is not None:
+            return
+        self.thinking_tick = 0
+        self.thinking_label = self.add(look.thinking_text(0), mine=False, kind="thinking")
+        self.thinking_timer.start(400)
+
+    def _tick_thinking(self):
+        if self.thinking_label is None:
+            self.thinking_timer.stop()
+            return
+        self.thinking_tick += 1
+        self.thinking_label.setText(look.thinking_text(self.thinking_tick))
+
+    def stop_thinking(self, refit=True):
+        self.want_thinking = False
+        self.thinking_timer.stop()
+        label, self.thinking_label = self.thinking_label, None
+        if label is None:
+            return
+        for i in range(self.layout_.count()):
+            if self.layout_.itemAt(i).widget() is label:
+                self.layout_.takeAt(i)
+                label.deleteLater()
+                break
+        if refit:
+            if self.layout_.count() == 0:
+                self.hide()
+            else:
+                self.fit()
+                self.reposition()
 
     def fit(self):
         """Size the window to the wrapped text. (adjustSize() under-measures word-wrapped
@@ -346,6 +393,9 @@ class Bubbles(QWidget):
 
     def clear(self):
         self.hide()
+        self.want_thinking = False
+        self.thinking_timer.stop()
+        self.thinking_label = None
         while self.layout_.count():
             self.layout_.takeAt(0).widget().deleteLater()
 
@@ -885,6 +935,10 @@ class JarvisApp:
             self.chat.set_status(data["value"], look.state_words(data["value"], self.brain.wake_phrase()))
             if data["value"] == "hearing" and not chat_open and not self.hidden_for_fullscreen:
                 self.bubbles.add("Listening…", mine=False)
+            elif data["value"] == "thinking" and not chat_open and not self.hidden_for_fullscreen:
+                self.bubbles.thinking()
+            elif data["value"] != "thinking":
+                self.bubbles.stop_thinking()
         elif name == "heard":
             if data.get("source") == "chat":       # already shown when you pressed Enter
                 return
