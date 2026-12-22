@@ -49,9 +49,16 @@ class Log:
     def __init__(self, path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.day = None
 
     def __call__(self, line):
-        stamp = datetime.now().strftime("%H:%M:%S")
+        from agent import privacy, security  # noqa: PLC0415
+        now = datetime.now()
+        if self.day != now.date():                       # a new day: yesterday's log gets its own file
+            privacy.rotate(self.path)
+            self.day = now.date()
+        stamp = now.strftime("%H:%M:%S")
+        line = security.redact(line)                     # passwords, keys, card numbers: hidden
         with open(self.path, "a", encoding="utf-8") as f:
             for part in str(line).splitlines() or [""]:
                 f.write(f"{stamp} {part}\n")

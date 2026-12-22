@@ -30,7 +30,9 @@ def load_settings(root=ROOT):
         settings = merge(settings, yaml.safe_load(local.read_text(encoding="utf-8")) or {})
     added = root / (settings.get("agent") or {}).get("added_file", "added.local.yaml")
     if added.exists():
-        settings = merge(settings, yaml.safe_load(added.read_text(encoding="utf-8")) or {})
+        learned = yaml.safe_load(added.read_text(encoding="utf-8")) or {}
+        learned.pop("guardrails", None)       # Jarvis's own file can't touch the guardrails
+        settings = merge(settings, learned)
     for table in ("modes", "apps", "games", "sites", "routines"):
         settings[table] = settings.get(table) or {}
     return settings

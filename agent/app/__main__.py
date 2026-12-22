@@ -38,10 +38,15 @@ def console_python():
     return str(exe.with_name("python.exe")) if exe.name.lower() == "pythonw.exe" else str(exe)
 
 
-def install_requirements(files, log, run=subprocess.run):
+def install_requirements(files, log, run=subprocess.run, lock=None):
+    lock = Path(lock) if lock else ROOT / "requirements.lock"
+    if lock.exists():                     # exact versions, checked by hash (see SECURITY.md)
+        files, extra = [str(lock)], ["--require-hashes"]
+    else:
+        extra = []
     for file in files:
         log(f"Installing missing packages from {file}…")
-        result = run([console_python(), "-m", "pip", "install", "-r", str(ROOT / file), "--quiet"],
+        result = run([console_python(), "-m", "pip", "install", *extra, "-r", str(ROOT / file), "--quiet"],
                      capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW)
         if result.returncode != 0:
             log(f"Couldn't install {file}:\n{result.stderr}")
@@ -121,6 +126,10 @@ def main(argv=None):
     from agent.settings import load_settings  # noqa: PLC0415
 
     settings = load_settings()
+    from agent import privacy  # noqa: PLC0415
+    removed = privacy.prune(ROOT / "logs", privacy.keep_days(settings))
+    if removed:
+        log(f"(deleted {removed} log file{'s' if removed != 1 else ''} older than {privacy.keep_days(settings)} days)")
     app = JarvisApp(settings, lambda emit: Brain(settings, emit, log=log), ROOT / "app.local.yaml", log)
     code = app.run()
     log("--- app stopped")

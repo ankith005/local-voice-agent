@@ -99,6 +99,8 @@ RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
 | "what's the time?", "set a timer for five minutes", "cancel the timer" | the time and date, timers |
 | "add an app", "add an app and name it work teams", "remove app work teams" | asks what's missing; saves or forgets it |
 | "call me Ankith", "what's my name?" | remembers your name |
+| "clear my history" | deletes what you said and what he did from his logs (asks first) |
+| "what are your rules?" | his safety rules (and "turn them off" gets a no) |
 | "call yourself Max", "go back to Jarvis" | renames him |
 | "start routine", "morning" | see [Routines](#routines) |
 | "leave it", "cancel", "never mind", "don't search, leave it" | stops what he's doing, even halfway through his questions |
@@ -109,6 +111,17 @@ RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
 **Tabs, not windows:** a folder opens as a new tab in the File Explorer window you have open
 (Windows 11), and terminals open as tabs in Windows Terminal when it's installed. Browsers reuse
 the tab already showing a site.
+
+**Guardrails:** every action passes a set of safety rules that can't be switched off: no
+dangerous commands (wiping drives, bulk deletes, registry, shutdown…), no touching Windows,
+Program Files, your user folder itself or Jarvis's own files, no acting on links or commands that
+only came from a web page, limits per request, and no opening script files malware uses. Settings
+can only make them stricter, and everything he does goes into a tamper-evident audit log. Ask
+"what are your rules?", or see [SECURITY.md](SECURITY.md).
+
+**Risky actions need you:** deleting, emptying the Recycle Bin, running a program or a command
+never accept a spoken "yes" (anyone in the room could say it): you click to confirm on screen, or
+say your PIN. Logs hide passwords and keys, are kept 14 days, and "clear my history" deletes them.
 
 **Permissions:** Jarvis only reads folders you allow. Before he looks inside one, he asks,
 for example *"May I look inside P:\Projects\app? (to see how it starts) Nothing leaves
@@ -211,6 +224,9 @@ Things he learns as you go (apps you added, your name, your routines) are saved 
 
 ## If something goes wrong
 
+- **"Won't do anything, says my rules were edited":** `agent\guardrails.py` no longer matches the
+  release, so Jarvis is in locked mode. Run `Install Jarvis.cmd` again or extract the release over
+  the folder.
 - **Logs:** right-click → **Show log** opens `logs\jarvis.log`: everything he heard, did and said.
   If the app ever closes by itself, **`logs\crash.log`** says where. A command that goes wrong
   doesn't stop him: he says "Sorry, something went wrong with that one" and keeps listening.
@@ -251,6 +267,7 @@ Your settings, routines, permissions, logs and notes stay in the `Jarvis` folder
    → fast path for common commands, or the AI model picks a tool (qwen3.5:4b via Ollama, on the GPU)
    → the tool runs, only from an allowlist → he answers (Piper voice) and shows it on screen
 A routine runs each step through that same path, one after the other.
+Every action on the PC passes the guardrails first (SECURITY.md).
 ```
 
 New to AI agents? [How it works](docs/HOW-IT-WORKS.md) explains the parts: the model,
@@ -291,6 +308,8 @@ notes from the changelog.
 agent/              the agent: loop (core.py), fast path, tools (tools.py) and actions (actions.py)
 agent/routines.py   routines: steps, "if it works / fails", what a step means, the canvas layout
 agent/daily_launcher.py   Daily Launcher modes -> routines
+agent/guardrails.py the safety rules every action passes (see SECURITY.md), sealed by guardrails.sha256
+agent/security.py, privacy.py   PIN, hiding secrets, Ollama check; log retention and "clear my history"
 agent/browser_tabs.py, window_tabs.py   reusing and closing browser tabs; Explorer and terminal tabs
 agent/voice/        wake word, speech recognition, speech output, the voice loop
 agent/app/          the desktop app: brain.py (agent + voice thread), ui.py (orb, bubbles, chat),

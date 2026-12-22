@@ -1,11 +1,15 @@
-# Runs the test suite on GitHub's servers for every pull request
-# and every push to main or dev, on both Linux and Windows.
+# Runs for every pull request and every push to main or dev, on both Linux and Windows:
+# the tests (the guardrail attack tests included), the guardrails seal, and a scan for
+# secrets (passwords, keys, tokens) accidentally committed. Actions are pinned to exact commits.
 name: tests
 
 on:
   pull_request:
   push:
     branches: [main, dev]
+
+permissions:
+  contents: read
 
 jobs:
   pytest:
@@ -15,11 +19,24 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4   # download our code onto it
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      # Windows installs exactly what people get (requirements.lock, checked by hash): proof the
+      # lock works. The lock is resolved for Windows, so Linux runs the tests with the core packages.
+      - name: Install (Windows, from the lock, checked by hash)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [ -f requirements.lock ]; then pip install --require-hashes -r requirements.lock; else pip install -r requirements.txt; fi
+      - name: Install (Linux, core packages for the tests)
+        if: runner.os != 'Windows'
+        run: pip install -r requirements.txt
       # -X warn_default_encoding + -W error: fail if any file is read without an
       # explicit encoding (Windows and Linux use different defaults).
       - run: python -X warn_default_encoding -m pytest -q -W error::EncodingWarning
+      - name: The guardrails are the sealed ones
+        run: python -m agent.guardrails verify
+      - name: No secrets committed
+        run: python scripts/scan_secrets.py

@@ -26,7 +26,8 @@ def test_builds_a_ready_to_install_zip(tmp_path):
             data = z.read(n)
             assert b"\r\n" in data and data.count(b"\n") == data.count(b"\r\n"), n   # CRLF only
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
-    assert "desktop app" in notes.lower() and "Install Jarvis.cmd" in notes
+    section = build_release.release_notes(build_release.version_in_code(), (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    assert notes.startswith(section.splitlines()[0]) and "Install Jarvis.cmd" in notes   # this version's own notes
 
 
 def test_refuses_a_tag_that_does_not_match_the_code(tmp_path):

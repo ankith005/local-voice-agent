@@ -3,6 +3,39 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.0 – Security: guardrails and safer by default (2026-12-22)
+
+No new features: this release makes Jarvis safe to trust with your PC. Every action now passes
+safety rules nobody can switch off, risky actions need you (not just a voice), your logs stay
+private, and you can check that what you downloaded is genuine. See SECURITY.md.
+
+### New
+- **Guardrails** every action passes, which can't be switched off (see SECURITY.md): dangerous
+  commands are never run, protected places are never touched, links and commands that only came
+  from a web page are never acted on, limits per request, script files malware uses are never
+  opened and programs always ask. Refusals come with a little humour.
+- **Nobody loosens them at run time**: not Jarvis, the AI, a voice command, a routine or an import.
+  Settings can only make them stricter. "Turn off your safety rules" gets a no.
+- **Editing the rules file locks Jarvis** (sealed by `agent/guardrails.sha256`) until the real
+  rules are back; CODEOWNERS requires review for any change to them.
+- **Tamper-evident audit log** (`logs/audit.jsonl`), checked at start and by
+  `python -m agent.guardrails verify`.
+- **Risky actions need you, not just a voice**: deleting, emptying the bin, running programs or
+  commands, importing routines and saving routines that run commands need a click on screen or
+  your PIN (`python -m agent.security set-pin`), never a spoken "yes". Optionally, a full-screen
+  video can't wake him (`voice: listen_when_fullscreen: false`).
+- **Text can't give orders**: links and commands from file and folder names and your notes are
+  treated like web text.
+- **Privacy**: secrets (passwords, PINs, keys, tokens, card numbers) hidden in every log; daily log
+  files kept 14 days (`privacy: keep_logs_days`); "clear my history".
+- **Genuine downloads**: each release has SHA256SUMS.txt and a signed build attestation; the zip's
+  MANIFEST.sha256 is checked by the installer, which also checks Python's and Ollama's signatures.
+- **Dependencies**: exact versions with hashes (`requirements.lock`, installed with
+  `--require-hashes`), Dependabot, CodeQL, and every GitHub Action pinned to a commit.
+- **Ollama stays private**: a warning if other devices on your network could use it.
+- **Checks on every change**: guardrail seal and secret scan in CI on Windows and Linux, a
+  security checklist in pull requests, `python -m agent.security check`.
+
 ## v1.0.0 – Jarvis: voice, the desktop app and routines (2026-12-22)
 
 A big step from the text-only v0.1.0, so a new major version: Jarvis hears you, talks back,

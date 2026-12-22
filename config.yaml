@@ -59,6 +59,7 @@ voice:
                                # 'python -m agent.voice check wake' recommends one for your voice
   wake_vad: 0.5                # only score audio with speech in it (0 = off)
   follow_up: true              # after a spoken command, ask "Anything else?" and listen without the wake word
+  listen_when_fullscreen: true # false: a full-screen video or game can't wake Jarvis ("Hey Jarvis" in a film)
   follow_up_seconds: 6         # how long to wait for a follow-up before going quiet
   stt_beam: 3                  # 1 = fastest; 3 = weighs a few readings (fewer mix-ups, ~0.5 s slower)
   stt_model: small.en          # speech recognition: base.en is faster, small.en more accurate
@@ -67,3 +68,12 @@ voice:
   voices_folder: models/voices
   input_device: null           # microphone number from 'check mic'; null = Windows default
   language: en
+
+# Risky actions (deleting, emptying the Recycle Bin, running a program or a command, importing
+# routines, saving a routine that runs commands) never accept a spoken "yes".
+security:
+  confirm_risky: screen        # screen: a click on screen | pin: say your PIN (set it: python -m agent.security set-pin)
+
+# What you say stays on this PC, and not forever.
+privacy:
+  keep_logs_days: 14           # daily logs older than this are deleted (1-365). "Clear my history" deletes them now.
