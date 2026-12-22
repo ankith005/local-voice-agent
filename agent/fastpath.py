@@ -146,7 +146,10 @@ def match(text, settings):
     # "what can you do (on my system)?", "help", "what can I ask you"
     if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:(?:so|and|yeah|ok|okay)\s+)?(?:tell\s+me\s+)?(?:what\s+(?:all\s+)?(?:can|could|do)\s+you\s+"
                     r"(?:do|help\s+(?:me\s+)?with)|what\s+are\s+you\s+(?:capable\s+of|able\s+to\s+do)|what\s+can\s+i\s+"
-                    r"(?:ask|say)(?:\s+you)?|help|show\s+me\s+what\s+you\s+can\s+do)(?:\s+(?:on|in|with|for)\s+(?:my|this)\s+"
+                    r"(?:ask|say)(?:\s+you)?|help|show\s+me\s+what\s+you\s+can\s+do|"
+                    r"what\s+(?:do\s+)?you\s+do(?:\s+for\s+me)?|what\s+are\s+you(?:\s+for)?|what\s+is\s+your\s+"
+                    r"(?:job|purpose)|what\s+are\s+your\s+(?:skills|features|abilities|commands)|"
+                    r"what\s+(?:all\s+)?(?:things\s+)?can\s+you\s+do\s+for\s+me)(?:\s+(?:on|in|with|for)\s+(?:my|this)\s+"
                     r"(?:system|computer|laptop|pc))?\W*", text.strip().lower().replace("’", "'")):
         return "help", {}
     # "I want to build a new mode", "make a new mode": routines are how modes are made now

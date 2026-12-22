@@ -3,6 +3,40 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.1 – Fixes from the first clean install (2026-12-23)
+
+Found by installing Jarvis on a brand-new Windows account (test plan, Batch 1).
+
+### Fixed
+- **No internet while installing**: the installer checks the connection first and says plainly
+  that it needs the internet once, instead of a minute of pip retry warnings ending in a
+  misleading "did not match its recorded hash" message. A real hash mismatch still says so.
+- **Installing again** no longer downloads the wake word and speech recognition again; it says
+  "already here".
+- **"What you do?", "what are you?", "what do you do for me"** now get the help list. Before,
+  the AI answered by itself. It's also told never to claim an ability it has no tool for.
+- **App icon**: the orb's glow fades out before the icon's edge, so Windows no longer shows it
+  inside a square.
+
+### Changed
+- **The package step shows progress**: "12 of 56 packages, downloading (0:40)", instead of
+  nothing for two minutes. pip's own output goes to `logs\pip.log`.
+- **Ollama's welcome window is closed** after it installs, and our window explains what Ollama
+  is: it runs the AI model on your PC, and you never need to open it or sign in.
+- **Quieter install**: winget uses only its own source (no Microsoft Store terms), its licence
+  text goes to `logs\winget.log`, and the voice download hides the Hugging Face warnings and
+  progress bars (one line per file). The developer hint "Next: python -m agent.voice check" is
+  gone from the install.
+- **Speech bubbles are readable over any wallpaper**: solid dark bubbles with white text, a
+  larger font, and contrast checked by a test.
+- **A "Thinking…" bubble** with moving dots while Jarvis works out an answer, replaced by the
+  reply. It waits 0.6 s first, so quick answers don't flash it.
+- **Settings > Apps** shows the publisher as R.Ankith Rao, and **Uninstall Jarvis** has its own
+  icon (the orb, grey, with a red minus).
+- **The uninstaller offers to delete the Jarvis folder too** (default: keep), after offering to
+  copy your settings and routines to Documents. It never offers this for a developer copy
+  (a git folder).
+
 ## v1.1.0 – Security: guardrails and safer by default (2026-12-22)
 
 No new features: this release makes Jarvis safe to trust with your PC. Every action now passes

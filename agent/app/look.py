@@ -6,7 +6,38 @@ ICON = 96            # the floating widget (the face is ~64 px; the rest is room
 FACE = 30            # face radius
 GAP = 8              # between the icon and a bubble or the chat window
 CHAT_W, CHAT_H = 360, 500
-BUBBLE_MAX_W = 280
+BUBBLE_MAX_W = 300
+BUBBLE_FONT = 11
+
+# Speech bubbles: solid and high-contrast, so they read over any wallpaper (light, dark or busy).
+# kind -> (background, text, border)
+BUBBLE_COLOURS = {
+    "mine": ("#2f6fe4", "#ffffff", "#5b8fff"),        # what you said
+    "reply": ("#101826", "#f3f6fa", "#2b5a80"),       # what Jarvis says
+    "thinking": ("#101826", "#a9bdd3", "#3a3f8f"),    # while he works it out
+}
+
+
+def bubble_css(kind):
+    background, text, border = BUBBLE_COLOURS.get(kind, BUBBLE_COLOURS["reply"])
+    italic = " font-style: italic;" if kind == "thinking" else ""
+    return ("QLabel { background: %s; color: %s; border: 1px solid %s; border-radius: 14px; "
+            "padding: 9px 13px;%s }" % (background, text, border, italic))
+
+
+def thinking_text(tick):
+    """"Thinking", then one, two, three dots, over and over (tick counts up every ~0.4 s)."""
+    return "Thinking" + "." * (tick % 4)
+
+
+def contrast_ratio(foreground, background):
+    """WCAG contrast between two #rrggbb colours (4.5 or more reads well)."""
+    def luminance(colour):
+        r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    a, b = sorted((luminance(foreground), luminance(background)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
 
 STATE_COLOURS = {            # the orb's colour in each state
     "starting": "#7f9cb8",
