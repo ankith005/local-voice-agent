@@ -36,6 +36,10 @@ class Agent:
         if text == "open android folder":
             pick = self.tools.choose("Which folder?", ["backend", "webApp"])
             return Reply(f"Opened {['backend', 'webApp'][pick]}." if pick is not None else "Okay.")
+        if text == "open notepad":
+            return Reply("Opened Notepad.", [("open_app", {"name": "notepad"}, Result())])
+        if text in getattr(self, "replies", {}):
+            return Reply(self.replies[text])
         return Reply(f"You said {text}.")
 
 
@@ -343,31 +347,53 @@ def test_typing_while_a_chat_question_waits_answers_it():
 
 
 def test_follow_up_without_the_wake_word():
-    """Say "Hey Jarvis" once, then keep going: "Anything else?" until "that's it"."""
-    voice = voice_parts(["open webapp", "open a terminal there", "open the same folder in vs code",
-                         "no, that's it"], wakes=1)
+    """Say "Hey Jarvis" once, then keep going until "that's it". After something is done he
+    asks "Anything else?", then varies it."""
+    voice = voice_parts(["open notepad", "open notepad", "open notepad", "no, that's it"], wakes=1)
     brain, rec, agent, _ = make(voice=voice)
     brain.start()
     assert wait_for(lambda: "Okay." in voice["speaker"].said)
-    assert agent.heard == ["open webapp", "open a terminal there", "open the same folder in vs code"]
-    assert voice["speaker"].said.count("Anything else?") == 3
+    assert agent.heard == ["open notepad", "open notepad", "open notepad"]
+    prompts = [t for t in voice["speaker"].said if t in ("Anything else?", "What next?", "Anything more?")]
+    assert prompts == ["Anything else?", "What next?", "Anything more?"]
     assert not any(r["text"] == "Anything else?" for r in rec.names("reply"))     # a note, not a chat message
     brain.quit()
 
 
+def test_follow_up_after_a_chat_just_listens():
+    """23 Dec: "I'm running smoothly on your laptop. How about you?" then "Anything else?"."""
+    voice = voice_parts(["how are you", "i'm good", "that's it"], wakes=1)
+    brain, rec, agent, _ = make(voice=voice)
+    agent.replies = {"how are you": "I'm running smoothly on your laptop. How about you?",
+                     "i'm good": "Glad to hear it."}
+    brain.start()
+    assert wait_for(lambda: "Okay." in voice["speaker"].said)
+    assert agent.heard == ["how are you", "i'm good"]          # "I'm good" answered his question
+    assert "Anything else?" not in voice["speaker"].said        # a chat: he just listens
+    brain.quit()
+
+
+def test_follow_up_prompt():
+    from agent.app.brain import follow_up_prompt
+    assert follow_up_prompt("How about you?", True, 0) is None          # his own question waits
+    assert follow_up_prompt("It's 3 pm.", False, 0) is None             # an answer: just listen
+    assert follow_up_prompt("Opened Notepad.", True, 0) == "Anything else?"
+    assert follow_up_prompt("Opened Notepad.", True, 1) == "What next?"
+
+
 def test_follow_up_ends_quietly_on_silence_and_can_be_turned_off():
-    voice = voice_parts(["tell me a joke"], wakes=1)                # then nothing more is said
+    voice = voice_parts(["open notepad"], wakes=1)                    # then nothing more is said
     brain, rec, agent, _ = make(voice=voice)
     brain.start()
     assert wait_for(lambda: voice["speaker"].said.count("Anything else?") == 1)
     assert wait_for(lambda: brain.state == "listening")
-    assert agent.heard == ["tell me a joke"] and "Okay." not in voice["speaker"].said
+    assert agent.heard == ["open notepad"] and "Okay." not in voice["speaker"].said
     brain.quit()
-    voice = voice_parts(["tell me a joke"], wakes=1)
+    voice = voice_parts(["open notepad"], wakes=1)
     brain, rec, agent, _ = make(voice=voice)
     brain.settings["voice"] = {"follow_up": False}
     brain.start()
-    assert wait_for(lambda: agent.heard == ["tell me a joke"])
+    assert wait_for(lambda: agent.heard == ["open notepad"])
     time.sleep(0.1)
     assert "Anything else?" not in voice["speaker"].said
     brain.quit()
