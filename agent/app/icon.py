@@ -95,7 +95,10 @@ def write_ico(path, uninstall=None):
     uninstall=False."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    app_icon_image().save(path, sizes=ICO_SIZES)
+    image = app_icon_image()
+    image.save(path, sizes=ICO_SIZES)
+    # a plain PNG too: the setup window's picture box can't read the PNG frames inside an .ico
+    image.resize((128, 128)).save(path.with_suffix(".png"))
     if uninstall is not False:
         target = Path(uninstall) if uninstall else path.with_name("uninstall.ico")
         uninstall_icon_image().save(target, sizes=ICO_SIZES)

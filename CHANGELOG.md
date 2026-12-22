@@ -3,6 +3,33 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.3 – A modern setup window (2026-12-23)
+
+### Changed
+- **The setup window is a three-page installer**, like a modern app's:
+  - **Welcome**: where Jarvis installs, the download size, how long it takes and your free disk
+    space, with two choices (a Desktop shortcut, start at sign-in). Nothing starts until
+    **Install**. It warns if the folder is in **OneDrive** (which would upload 6 GB and can lock
+    files) or the disk is too full.
+  - **Installing**: the steps on the left, the current step with its own detail, a rounded
+    progress bar, and the cards.
+  - **Finished**: a tick, how long it took, **Start Jarvis now** and **Finish**.
+- A dark title bar; rounded buttons, cards and progress bar; and **its own taskbar icon** (the
+  orb), not PowerShell's.
+- **Repair Jarvis** opens it as "Repair Jarvis", saying your settings and routines are kept.
+- **A note from Ankith** among the cards, with a link to connect on LinkedIn, and "Made by
+  R.Ankith Rao" on the last page.
+- The installer has `-NoDesktop` and `-NoStartup` for the welcome page's choices.
+
+### Fixed
+- **The setup window didn't appear** on some PCs: only a console flashed. `Install Jarvis.cmd`
+  starts the window hidden, so that no console shows, and Windows then also hid the first window
+  the setup showed: the setup window itself. It now shows itself explicitly, in front.
+- **The orb in the setup window's header showed as noise**: it now comes from a plain PNG
+  (`assets\jarvis.png`), since .NET can't read the compressed images inside the .ico.
+- The setup window keeps a log, `logs\setup-window.log`, so a problem that stops it from showing
+  can still be found.
+
 ## v1.1.2 – The setup window (2026-12-23)
 
 v1.1.1 was released without the setup window; this release adds it.

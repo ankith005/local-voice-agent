@@ -148,10 +148,11 @@ def test_setup_window_follows_an_install():
                           str(ROOT / "scripts" / "setup_window.ps1")],
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout
     assert "partial='STEP\t2\tPython packages (the first'" in out      # half a line waits for the rest
-    assert "title=Python packages (the first time)" in out and "bar=80" in out
+    assert "title=Python packages sub=12 of 56" in out and "percent=17" in out   # "(the first time)" trimmed
     assert "g5=!" in out and "pinned=True" in out                       # a warning; Ollama's card
-    assert "state=done title=Jarvis is ready" in out and "primary=Start Jarvis bar=468" in out
-    assert "state=failed title=Setup stopped" in out and "primary=Try again" in out
+    assert "note card: link=True" in out                                 # Ankith's card has the LinkedIn link
+    assert "state=done title=Jarvis is ready" in out and "finished=True progress=False percent=100" in out
+    assert "state=failed title=Setup stopped" in out and "primary=Try again visible=True" in out
 
 
 def test_after_installing_the_folder_shows_shortcuts_not_scripts():
@@ -160,3 +161,25 @@ def test_after_installing_the_folder_shows_shortcuts_not_scripts():
     assert "-Recurse -File -Force" in install          # a hidden file is still unblocked on the next run
     uninstall = (ROOT / "scripts" / "uninstall.ps1").read_text(encoding="ascii")
     assert "Repair Jarvis.lnk" in uninstall and "Attributes = 'Archive'" in uninstall
+
+
+def test_setup_window_shows_itself_even_when_started_hidden():
+    """23 Dec: started hidden (no console), Windows hid the window too; only a console flashed."""
+    text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")
+    assert "GetConsoleWindow" in text and "ShowWindow($form.Handle, 1)" in text and "SetForegroundWindow" in text
+    assert "setup-window.log" in text and "Add_Load" in text
+
+
+def test_setup_window_is_a_modern_three_page_installer():
+    text = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")
+    for needed in ("$Welcome = New-Page", "$Progress = New-Page", "$Finished = New-Page",   # the three pages
+                   "SetCurrentProcessExplicitAppUserModelID", "DwmSetWindowAttribute",       # own taskbar icon, dark title
+                   "InOneDrive", "AvailableFreeSpace", "-NoDesktop", "-NoStartup",           # warnings and choices
+                   "Repair Jarvis", "A note from Ankith", "linkedin.com/in/ankith-ranuva", "Made by $Maker"):
+        assert needed in text, needed
+
+
+def test_installer_can_skip_the_desktop_and_sign_in_shortcuts():
+    text = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
+    assert "[switch]$NoDesktop" in text and "[switch]$NoStartup" in text
+    assert "if ($NoDesktop) { Remove-Item $DesktopLink" in text and "if ($NoStartup) { Remove-Item $StartupLink" in text

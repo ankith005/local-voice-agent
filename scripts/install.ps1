@@ -14,7 +14,9 @@
 #   STEP n<tab>title   OK text   WARN text   INFO text   SUB text (what's happening now)
 #   PCT n (0-100, the current step)   FAIL text   DONE
 # Run on its own (no -Status) it is the console installer, as before.
-param([switch]$NoStart, [string]$Status)
+#   -NoDesktop   no shortcut on the Desktop (and remove one from an earlier install)
+#   -NoStartup   don't start Jarvis at sign-in (and remove that shortcut)
+param([switch]$NoStart, [string]$Status, [switch]$NoDesktop, [switch]$NoStartup)
 
 # 'Continue' on purpose: in Windows PowerShell, 'Stop' turns any warning a program prints
 # into a crash. Each step checks $LASTEXITCODE instead.
@@ -290,9 +292,12 @@ foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFol
     Remove-Item (Join-Path $dir 'Shiro.lnk') -ErrorAction SilentlyContinue
 }
 New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Jarvis.lnk')
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis.lnk')
-New-Shortcut (Join-Path $StartupDir 'Jarvis.lnk')
-Ok 'Start menu, Desktop, and start at sign-in'
+$DesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis.lnk'
+$StartupLink = Join-Path $StartupDir 'Jarvis.lnk'
+$made = @('Start menu')
+if ($NoDesktop) { Remove-Item $DesktopLink -ErrorAction SilentlyContinue } else { New-Shortcut $DesktopLink; $made += 'Desktop' }
+if ($NoStartup) { Remove-Item $StartupLink -ErrorAction SilentlyContinue } else { New-Shortcut $StartupLink; $made += 'start at sign-in' }
+Ok ($made -join ', ')
 
 # With icons in this folder too (.cmd files can't have their own icon, so these shortcuts do)
 $Uninstaller = Join-Path $Root 'Uninstall Jarvis.cmd'
