@@ -66,3 +66,18 @@ def test_goodbye_only_as_the_whole_sentence():
         assert GOODBYE.match(bye), bye
     for not_bye in ("quit spotify", "exit the game", "goodbye song by someone"):
         assert not GOODBYE.match(not_bye), not_bye
+
+
+def test_close_a_site_closes_its_tabs(tmp_path, monkeypatch):
+    """24 Dec: "close YouTube", "close YouTube on Chrome" said "I don't see youtube open"."""
+    from agent.actions import DryRunSystem, Tools
+    from agent.settings import load_settings
+    t = Tools(load_settings(), system=DryRunSystem(echo=False), confirm=lambda q: True, root=tmp_path)
+    asked = []
+    monkeypatch.setattr(t, "tool_close_tabs", lambda **kw: (asked.append(kw), t.tool_help())[1])
+    for said in ("youtube", "YouTube on Chrome", "youtube on google chrome", "the gmail tabs"):
+        t.call("close_app", {"app": said})
+    assert asked == [{"site": "youtube"}, {"site": "youtube", "browser": "chrome"},
+                     {"site": "youtube", "browser": "google chrome"}, {"site": "gmail"}]
+    for app in ("notepad", "chrome", "vs code"):
+        assert t._tabs_instead(app) is None                       # apps are still apps

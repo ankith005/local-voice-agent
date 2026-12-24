@@ -981,6 +981,52 @@ class JarvisApp:
         self.chat.hide()
         self.qt.quit()
 
+    def watch_microphones(self):
+        """Tell the brain when a microphone is plugged in or removed (a Bluetooth headset, 24 Dec):
+        it opened the default one at start and would keep listening there. Windows' own list is
+        checked every 2 s (agent/voice/devices.py); Qt Multimedia only if that list can't be read."""
+        from agent.voice import devices  # noqa: PLC0415
+        default, names = devices.microphones()
+        if names is not None:
+            self.log("Microphones: " + "; ".join(names) + f" (default: {default})")
+            self.brain.mic_changed(default, names, initial=True)
+            self._mics = (default, names)
+
+            def check():
+                try:
+                    now = devices.microphones()
+                except Exception:
+                    return
+                if now[1] is not None and now != self._mics:
+                    self._mics = now
+                    self.log("Microphones changed: " + "; ".join(now[1]) + f" (default: {now[0]})")
+                    self.brain.mic_changed(*now)
+            self.mic_timer = QTimer(self.qt)
+            self.mic_timer.timeout.connect(check)
+            self.mic_timer.start(2000)
+            return
+        try:
+            from PySide6.QtMultimedia import QMediaDevices  # noqa: PLC0415
+        except Exception as e:                   # no Qt Multimedia: microphones aren't followed
+            self.log(f"   (microphone changes not followed: {e})")
+            return
+        self.media_devices = QMediaDevices(self.qt)
+
+        def now():
+            try:
+                return (QMediaDevices.defaultAudioInput().description(),
+                        [d.description() for d in QMediaDevices.audioInputs()])
+            except Exception:
+                return "", None
+
+        def changed():
+            name, inputs = now()
+            self.brain.mic_changed(name, inputs)
+        name, inputs = now()
+        self.brain.mic_changed(name, inputs, initial=True)     # what's there at start: not "new"
+        self.media_devices.audioInputsChanged.connect(changed)
+
     def run(self):
         self.brain.start()
+        self.watch_microphones()
         return self.qt.exec()

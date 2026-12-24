@@ -68,6 +68,10 @@ class Speaker:
         samples = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
         return robotize(samples, rate, self.effect), rate
 
+    def warm_up(self):
+        """Make (but don't play) a word: the first one is the slow one."""
+        self.audio("Ready.")
+
     def say(self, text):
         from agent.voice.audio import play  # noqa: PLC0415
         samples, rate = self.audio(text)
