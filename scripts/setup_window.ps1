@@ -66,7 +66,8 @@ $Cards = @(
     @('Safe by design', 'Jarvis has safety rules nobody can switch off: dangerous commands are refused, Windows and system folders are protected, and risky actions need your click.'),
     @('No admin rights needed', 'Everything installs for your Windows account only, so Windows doesn''t ask to make changes to your PC.'),
     @('Then just talk to him', 'When he''s ready, say "Hey Jarvis" and what you want: "open YouTube", "what can you do?" or "start my morning routine". Or click his face and type.'),
-    @('Routines', 'A routine is many steps with one name. Say "morning" and he opens your sites, apps and folders in order, and asks only if a step goes wrong.')
+    @('Routines', 'A routine is many steps with one name. Say "morning" and he opens your sites, apps and folders in order, and asks only if a step goes wrong.'),
+    @('Your settings', 'Change anything in config.local.yaml in the Jarvis folder: add only the lines you want, and they win. A small request: please leave config.yaml and the other files as they are, since a repair or an update would put them back.')
 )
 $NoteCard = 4         # the card that gets the LinkedIn link
 
@@ -90,11 +91,12 @@ $Stepper = Add-Stepper $SidePanel 30 262 240 $Steps
 # ---- page 1: welcome
 $Welcome = New-Page $form
 $wTitle = if ($Repair) { 'Repair Jarvis' } else { 'Install Jarvis' }
-$wText = if ($Repair) { 'Puts back anything that''s missing and checks the rest. Your settings, routines and the AI model stay as they are.' }
+$wText = if ($Repair) { 'Choose how to fix Jarvis. Your settings, routines and the AI model are kept either way.' }
          else { 'Jarvis runs entirely on this PC: his brain, his ears and his voice. Nothing you say leaves it, and once he''s installed he works without the internet.' }
 [void](Add-Label $Welcome $wTitle 0 44 500 40 (Font 20 'Bold') $Ink)
 [void](Add-Label $Welcome $wText 0 90 500 52 (Font 10.5) $Muted)
 $Info = Add-Card $Welcome 0 170 500 168
+$Info.Visible = -not $Repair                  # repair shows the two choices in its place
 $rows = @(
     @('Installs to', $Root, $Ink),
     @('Downloads', $(if ($Repair) { 'Only what''s missing' } else { 'About 6 GB, once' }), $Ink),
@@ -115,12 +117,28 @@ if ($InOneDrive) {
 } elseif ($LowSpace) {
     $warn = "Only $FreeGB GB free on $Drive. Jarvis needs about 10 GB: free some space first, or the download may stop halfway."
 }
-[void](Add-Label $Welcome $warn 0 346 500 52 (Font 9.5) $Warning)
+if ($Repair -and $InOneDrive) { $warn = 'This folder is in OneDrive, which can lock Jarvis''s files. Better: move it outside OneDrive.' }
+$WarnLabel = Add-Label $Welcome $warn 0 346 500 52 (Font 9.5) $Warning
+# Repair: fix what's missing, or delete and install it all fresh
+$FixChoice = Add-Choice $Welcome 'Repair' 'Checks everything and puts back only what''s missing or broken. Usually under a minute.' 0 148 500 86 $true
+$CleanChoice = Add-Choice $Welcome 'Clean reinstall' 'Deletes the Python packages and voice files, then downloads and installs them fresh (about 1.5 GB). For when Repair didn''t help.' 0 242 500 86
+Set-ChoiceGroup @($FixChoice, $CleanChoice)
+$ResetBox = Add-Check $Welcome 'Also reset my settings and routines (a copy goes to Documents)' 0 336 500 $false
+$ResetBox.Visible = $false
+foreach ($c in $FixChoice, $CleanChoice) { $c.Visible = $Repair }
+if ($Repair) { $WarnLabel.Location = P 0 372; $WarnLabel.Size = Z 500 30 }
 $DesktopBox = Add-Check $Welcome 'Put a shortcut on the Desktop' 0 404 480
 $StartupBox = Add-Check $Welcome 'Start Jarvis when I sign in to Windows' 0 438 480
 [void](Add-Label $Welcome 'No admin rights needed. Everything installs for your Windows account only.' 0 474 500 22 (Font 9) $Muted)
 $WelcomeCancel = Add-Button $Welcome 'Cancel' 210 510 130 'plain'
 $InstallButton = Add-Button $Welcome $(if ($Repair) { 'Repair' } else { 'Install' }) 350 510 150 'primary'
+$onChoice = {
+    param($chosen)
+    $clean = ($chosen -eq $CleanChoice)
+    $ResetBox.Visible = $clean; if (-not $clean) { $ResetBox.Checked = $false }
+    Set-ButtonText $InstallButton $(if ($clean) { 'Reinstall' } else { 'Repair' })
+}
+$FixChoice.Tag.OnSelect = $onChoice; $CleanChoice.Tag.OnSelect = $onChoice
 
 # ---- page 2: installing (and, if it fails, what went wrong)
 $Progress = New-Page $form
@@ -276,7 +294,24 @@ function Show-Failure($why) {
     $Bar.Tag.Color = $Bad; $Bar.Tag.Busy = $false; $Bar.Invalidate()
     Set-ButtonText $Primary 'Try again'; $Primary.Visible = $true
     Set-ButtonText $Secondary 'Close'
+    if ($why -match '^no internet') { Show-Offline 'stopped' }
 }
+
+# ------------------------------------------------------------------ no internet
+function Show-Offline($when) {
+    $script:OfflineTries++
+    $heading = if ($script:OfflineTries -gt 1) { 'Still offline' } else { 'You''re offline' }
+    # $when: 'install' (before a first install), 'clean' (before a clean reinstall),
+    # 'repair' (before a repair), 'stopped' (the installer stopped for it)
+    $retry = @('Try again', 'primary', { Start-Install })
+    switch ($when) {
+        'install' { Show-Overlay $form $heading 'Jarvis needs the internet once, to download about 6 GB. Connect to Wi-Fi or a cable, then press Try again. After that he works offline.' @(@('Cancel', 'secondary', $null), $retry) }
+        'clean'   { Show-Overlay $form $heading 'A clean reinstall deletes the Python packages and voice files and downloads them again, so it needs the internet. Connect, then press Try again.' @(@('Cancel', 'secondary', $null), $retry) }
+        'repair'  { Show-Overlay $form $heading 'Repair can still check what''s installed, but it can''t download anything that''s missing. Connect for a full repair, or carry on offline.' @(@('Continue offline', 'secondary', { Begin-Install }), $retry) }
+        default   { Show-Overlay $form $heading 'Setup needs the internet to download what''s missing. Connect to Wi-Fi or a cable, then press Try again.' @(@('Not now', 'secondary', $null), $retry) }
+    }
+}
+function Is-Clean { return $Repair -and $CleanChoice.Tag.Selected }
 
 function Show-Done {
     if ($script:State -ne 'running') { return }
@@ -286,15 +321,29 @@ function Show-Done {
     $secs = [int]((Get-Date) - $script:Started).TotalSeconds
     $took = if ($secs -ge 60) { '{0} min {1} s' -f [int][math]::Floor($secs / 60), ($secs % 60) } else { "$secs s" }
     $atSignIn = if ($StartupBox.Checked) { 'He starts by himself when you sign in to Windows. ' } else { '' }
-    $what = if ($Repair) { 'He''s repaired. ' } else { 'He''s installed. ' }
+    $what = if (Is-Clean) { 'He''s reinstalled fresh. ' } elseif ($Repair) { 'He''s repaired. ' } else { 'He''s installed. ' }
     $DoneText.Text = "$what$($atSignIn)Took $took."
-    $DoneTitle.Text = if ($Repair) { 'Jarvis is repaired' } else { 'Jarvis is ready' }
+    $DoneTitle.Text = if (Is-Clean) { 'Jarvis is reinstalled' } elseif ($Repair) { 'Jarvis is repaired' } else { 'Jarvis is ready' }
     $Bar.Tag.Color = $Good
     Set-Bar
     Show-Page $Finished
 }
 
 function Start-Install {
+    # the internet first: offline, a message over the whole window says so
+    $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+    $online = Test-Online
+    $form.Cursor = [System.Windows.Forms.Cursors]::Default
+    if (-not $online) {
+        Show-Page $Welcome
+        if (Is-Clean) { Show-Offline 'clean' } elseif ($Repair) { Show-Offline 'repair' } else { Show-Offline 'install' }
+        return
+    }
+    $script:OfflineTries = 0
+    Begin-Install
+}
+
+function Begin-Install {
     $script:State = 'running'; $script:Current = 0; $script:Pct = 0; $script:Pos = 0; $script:Partial = ''
     $script:Warned = @{}; $script:Started = Get-Date; $script:Pinned = $false
     for ($k = 1; $k -le $Steps.Count; $k++) { Set-StepState $Stepper $k 'todo' }
@@ -309,6 +358,7 @@ function Start-Install {
     $options = ''
     if (-not $DesktopBox.Checked) { $options += ' -NoDesktop' }
     if (-not $StartupBox.Checked) { $options += ' -NoStartup' }
+    if (Is-Clean) { $options += ' -Clean'; if ($ResetBox.Checked) { $options += ' -ResetSettings' } }
     $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Installer + '" -NoStart -Status "' + $script:StatusFile + '"' + $options
     try {
         $script:Child = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WindowStyle Hidden -WorkingDirectory $Root -PassThru -ErrorAction Stop

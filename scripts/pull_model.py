@@ -54,7 +54,7 @@ def write_status(path, lines):
         with open(path, "a", encoding="utf-8") as f:
             f.write("".join(line + "\n" for line in lines))
     except OSError:
-        pass
+        pass        # the window's status file is only for show: never stop the install for it
 
 
 def outcome_of_error(message):

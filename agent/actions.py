@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from agent import discover, guardrails, online, persona, projects, routines
+from agent import discover, guardrails, network, online, persona, projects, routines
 from agent.routines import split_steps
 from agent.permissions import Permissions
 from agent.understand import Cancelled
@@ -116,6 +117,10 @@ class System:
             "Accept-Language": "en-IN,en;q=0.9"})
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https URLs
             return response.read().decode("utf-8", errors="replace")
+
+    def network_state(self):
+        """Online, or why not (the Wi-Fi is off, not connected, ...). See agent/network.py."""
+        return network.state()
 
     def windows(self):
         """Every visible top-level window: [{"hwnd", "pid", "process", "title"}]. Windows only.
@@ -266,6 +271,9 @@ class DryRunSystem(System):
                 return reply
         raise OSError("no internet in tests")
 
+    def network_state(self):
+        return getattr(self, "network", None) or {"online": True}     # tests set .network
+
     def record(self, kind, value):
         self.done.append((kind, value))
         if self.echo:
@@ -399,6 +407,7 @@ class Tools:
         self.inform = inform or (lambda message: None)  # tell the user what it's doing (spoken in phase 2)
         self.run_command = None        # set by the Agent: runs one routine step like a spoken command
         self.on_routine = None         # set by the app: (event, **data) for the routine window
+        self.on_accent = None          # set by the app: speech recognition follows "I speak Indian English"
         self._routine_depth = 0
         self.root = Path(root)
         agent_cfg = settings.get("agent") or {}
@@ -452,7 +461,7 @@ class Tools:
                         data[table][new] = data[table].pop(old)
             self._write_added(data)
         except (OSError, yaml.YAMLError):
-            pass
+            pass        # an unreadable added.local.yaml: the old names stay, nothing breaks
 
     # -- entry point -------------------------------------------------------------
 
@@ -1404,11 +1413,30 @@ class Tools:
                       r"(?:opened|started|launched|ran|made)\b.*$", "", text, flags=re.I)
         return normalize(text), every, mine
 
+    def _tabs_instead(self, name):
+        """'youtube', 'youtube on chrome', 'the gmail tab': a site, so its tabs are closed (not the
+        whole browser window that happens to show it). None for apps."""
+        browsers = "|".join(sorted((re.escape(b) for b in self.BROWSER_PROCESSES), key=len, reverse=True))
+        m = re.fullmatch(rf"(?:the\s+)?(.+?)\s+(?:tabs?\s+)?(?:on|in|from)\s+(?:the\s+|my\s+)?({browsers}|browser)", name)
+        if m:
+            return {"site": re.sub(r"\s+tabs?$", "", m.group(1)), "browser": "" if m.group(2) == "browser" else m.group(2)}
+        m = re.fullmatch(r"(?:the\s+)?(.+?)\s+tabs?", name)
+        if m and m.group(1) not in self.BROWSER_PROCESSES:          # "chrome tabs" is the browser
+            return {"site": m.group(1)}
+        apps = {normalize(k) for table in ("apps", "games") for k in (self.settings.get(table) or {})}
+        sites = {normalize(k) for k in (self.settings.get("sites") or {})}
+        if name not in apps and (name in sites or re.search(r"\.(?:com|in|org|net|io|ai|co)\b", name)):
+            return {"site": name}
+        return None
+
     def tool_close_app(self, app, **_):
         """Close windows by name. Every window counts (two VS Code windows are two choices);
         "all …" closes them all; terminals Jarvis opened are closed with what runs in them.
         One question only: which one (with "All of them"), or a yes/no when there's just one."""
         name, every, mine = self._closing_target(app)
+        tabs = self._tabs_instead(name)            # "close YouTube (on Chrome)": its tabs, not an app
+        if tabs:
+            return self.tool_close_tabs(**tabs)
         if name in self.SELF_NAMES or name == normalize(persona.name(self.settings)):
             return Result("To close me, say goodbye.")
         try:
@@ -1515,6 +1543,9 @@ class Tools:
     def tool_play_video(self, query, **_):
         """Play the top YouTube result. Finding it means reading YouTube's page, so ask first."""
         query = str(query).strip()
+        offline = self._offline(f"play {query} on YouTube")
+        if offline:
+            return Result(offline, ok=False)
         search_page = online.youtube_search_url(query)
         if not self.confirm(f'Can I look up "{query}" on YouTube and play the top result?'):
             self.system.open(search_page)
@@ -1557,15 +1588,34 @@ class Tools:
             self._write_added(data)
         return Result(f"Forgot {key}.")
 
+    def _offline(self, what):
+        """Said straight away when the Wi-Fi is off or not connected (None: go ahead and try).
+        Only says so: turning the Wi-Fi on is yours to do."""
+        check = getattr(self.system, "network_state", None)
+        if not check:
+            return None
+        try:
+            self._net = check()
+        except Exception:
+            self._net = None
+        return network.explain(self._net, what)
+
     def tool_web_search(self, query, reason="", **_):
+        offline = self._offline(f"search the internet for {query}")
+        if offline:
+            return Result(offline, ok=False)
         if not self.confirm(f'Can I search the web for "{query}"?'):
             return Result("OK, I won't search.")
-        problems = []
+        problems, unreachable = [], 0
         for source, url, parse in online.search_plan(query):     # the first source with results wins
             try:
                 results = parse(self.system.fetch(url))
             except Exception as e:
                 problems.append(f"{source}: {type(e).__name__}: {e}")
+                # no answer at all (not a refusal like 403): the internet itself may be down
+                if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)) and \
+                        not isinstance(e, urllib.error.HTTPError):
+                    unreachable += 1
                 continue
             if results and not online.relevant(query, results):
                 problems.append(f"{source}: results weren't about the search")
@@ -1575,12 +1625,19 @@ class Tools:
                 return Result(online.format_search(query, results), info=True,
                               data={"results": results, "source": source, "problems": problems})
             problems.append(f"{source}: no results in the reply (blocked, or the page changed)")
-        # all blocked or offline: show the search in the browser, and say why in the log
+        if unreachable == len(problems) and problems:          # nothing answered: say so, no dead browser tab
+            now = self._offline(f"search the internet for {query}")
+            return Result(now or network.unreachable(self._net or {}, f"search the internet for {query}"),
+                          ok=False, data={"problems": problems})
+        # all blocked: show the search in the browser, and say why in the log
         self.system.open(self.search_url.format(query=urllib.parse.quote_plus(query)))
         return Result(f"I couldn't read the results, so I opened the search for {query} in your browser.",
                       data={"problems": problems})
 
     def tool_get_weather(self, place, **_):
+        offline = self._offline(f"check the weather for {place}")
+        if offline:
+            return Result(offline, ok=False)
         if not self.confirm(f"Can I check the weather for {place} online, on open-meteo.com?"):
             return Result("OK, I won't check.")
         try:
@@ -1677,6 +1734,29 @@ class Tools:
         self._save("assistant", "user", new)
         return Result(f"Nice to meet you, {new}. I'll call you that from now on.")
 
+    def tool_set_accent(self, accent, **_):
+        """ "I speak Indian English", "switch to normal English": how speech recognition listens. Your
+        preference, like your name, so he can change it (saved in added.local.yaml)."""
+        from agent.voice import accent as accents  # noqa: PLC0415
+        said = normalize(str(accent))
+        if re.search(r"\b(?:indian?|hinglish|desi)\b", said):
+            choice = "indian"
+        elif re.search(r"\b(?:auto|automatic|region)\b", said):
+            choice = "auto"
+        elif re.search(r"\b(?:normal|standard|regular|us|american|british|uk|english)\b", said):
+            choice = "standard"
+        else:
+            return Result("I can listen for standard English or Indian English. Which one?", ok=False)
+        self.settings.setdefault("assistant", {})["accent"] = choice
+        self._save("assistant", "accent", choice)
+        if self.on_accent:
+            self.on_accent(choice)
+        if choice == "auto":
+            now = accents.resolve(self.settings)
+            return Result(f"Okay, I'll follow your Windows region. Right now that's {accents.spoken(now)}.")
+        extra = " Hindi words and Indian names should come through better now." if choice == "indian" else ""
+        return Result(f"Got it, I'll listen for {accents.spoken(choice)}.{extra}")
+
     def tool_user_name(self, **_):
         who = persona.user(self.settings)
         if who:
@@ -1708,7 +1788,7 @@ class Tools:
             if "commands_ok" in inspect.signature(self.ask).parameters:
                 return self.ask(question, commands_ok=True)
         except (TypeError, ValueError):
-            pass
+            pass        # an ask() without that option (tests, older callers): ask plainly below
         return self.ask(question)
 
     def _collect_steps(self, label, have=0):
@@ -2000,6 +2080,21 @@ class Tools:
         self._forget_routine(key)
         self._notify_routine("saved", name="")
         return Result(f"Deleted the {key} routine.")
+
+    def tool_own_settings(self, topic="", **_):
+        """Asked to change his own settings (how easily he wakes, his voice, the model...): he can't,
+        but says kindly where you can, and asks you not to edit his other files."""
+        request = ("One small request: please make changes only in that file, not in config.yaml or my "
+                   "other files. Repairs and updates check those, and would quietly undo your change.")
+        if re.search(r"wake|hear|sensitiv|threshold|listen", str(topic), re.I):
+            now = float((self.settings.get("voice") or {}).get("wake_threshold", 0.4))
+            lower = max(0.2, round(now - 0.05, 2))
+            return Result("I can't change my own settings, but you can, in one line. Open config.local.yaml in "
+                          f"my folder with Notepad and, under voice, set wake_threshold to {lower:g}: lower wakes me "
+                          f"more easily, higher less (it's {now:g} now). Save, then restart me. " + request, info=True)
+        return Result("I can't change my own settings, but you can. They're in config.local.yaml in my folder: "
+                      "open it with Notepad, add the setting you want (config.yaml lists every one, with what it "
+                      "does), save, and restart me. " + request, info=True)
 
     def tool_help(self, **_):
         """What Jarvis can do, in a few spoken lines (and with examples on screen)."""

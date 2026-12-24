@@ -23,7 +23,7 @@ def voice_settings(settings):
     return {
         "wake_word": v.get("wake_word", "hey_jarvis"),
         "wake_phrase": v.get("wake_phrase") or phrase_for(v.get("wake_word", "hey_jarvis")),
-        "wake_threshold": float(v.get("wake_threshold", 0.5)),
+        "wake_threshold": float(v.get("wake_threshold", 0.4)),
         "wake_vad": float(v.get("wake_vad", 0.5)),
         "stt_model": v.get("stt_model", "small.en"),
         "stt_beam": int(v.get("stt_beam", 3)),
@@ -31,6 +31,7 @@ def voice_settings(settings):
         "effect": v.get("voice_effect", "none"),
         "voices_folder": ROOT / v.get("voices_folder", "models/voices"),
         "input_device": v.get("input_device"),
+        "accent": __import__("agent.voice.accent", fromlist=["resolve"]).resolve(settings),
     }
 
 
@@ -319,7 +320,7 @@ CHECKS = {"mic": check_mic, "speak": check_speak, "wake": check_wake, "stt": che
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["download", "check", "try-voices"])
+    ap.add_argument("command", choices=["download", "check", "try-voices", "mics"])
     ap.add_argument("part", nargs="?", choices=list(CHECKS), help="check one part only")
     ap.add_argument("--quiet", action="store_true", help="download: no progress bars or library warnings")
     args = ap.parse_args(argv)
@@ -328,6 +329,16 @@ def main(argv=None):
         if args.command == "download":
             if not download(settings, quiet=args.quiet):
                 sys.exit(1)
+            return
+        if args.command == "mics":              # what Windows lists, as Jarvis sees it
+            from agent.voice.devices import microphones  # noqa: PLC0415
+            default, names = microphones()
+            if names is None:
+                print("Windows' list of microphones couldn't be read.")
+                sys.exit(1)
+            for name in names:
+                print(("* " if name == default else "  ") + name)
+            print("(* = the default)")
             return
         if args.command == "try-voices":
             try_voices(settings)
