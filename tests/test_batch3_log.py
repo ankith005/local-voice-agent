@@ -1,4 +1,6 @@
 """Batch 3, 24 Dec log: folders by drive, 'that folder', files, a greeting, apps that are websites."""
+from urllib.parse import urlparse
+
 import pytest
 
 from agent import discover, fastpath
@@ -50,7 +52,7 @@ def test_folders_and_files(tmp_path):
     base = tmp_path / "Auto Run" / "daily-launcher"
     base.mkdir(parents=True)
     (tmp_path / "local-voice-agent").mkdir()
-    (tmp_path / "local-voice-agent" / "README.md").write_text("# hi")
+    (tmp_path / "local-voice-agent" / "README.md").write_text("# hi", encoding="utf-8")
     tools = make(tmp_path, "")
     tools.permissions.is_allowed = lambda p: True
     tools.current_folder = base
@@ -68,7 +70,8 @@ def test_an_app_that_is_a_website(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "_find_start_apps", lambda name: [])
     result = tools.call("open_app", {"app": "spotify"})
     assert result.ok and "spotify" in result.text.lower()
-    assert any("open.spotify.com" in str(v) for _, v in tools.system.done)
+    opened = [urlparse(str(v)).hostname for kind, v in tools.system.done if kind == "open"]
+    assert "open.spotify.com" in opened
 
 
 def test_the_new_sites_are_there():

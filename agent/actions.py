@@ -922,7 +922,7 @@ class Tools:
             files += [f for d in Path(where).iterdir() if d.is_dir() and not d.name.startswith(".")
                       for f in d.iterdir() if f.is_file()][:400]
         except OSError:
-            pass
+            pass        # a folder that can't be read: match among the files listed so far
         key = discover.squash(wanted)
         exact = [f for f in files if discover.squash(f.stem) == key or discover.squash(f.name) == key]
         if exact:
