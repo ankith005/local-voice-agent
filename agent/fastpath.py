@@ -143,6 +143,17 @@ def match(text, settings):
                       r"(?:rules|restrictions|guardrails))\b", lower):
         return "guardrails", {"ask": "change"}
 
+    # "change your settings", "lower your wake word threshold", "make you more sensitive": he can't
+    # change his own settings, but says where you can (and asks you not to edit his other files)
+    m = re.search(r"\b(?:change|set|edit|modify|update|adjust|tweak|increase|decrease|lower|raise|reduce|turn\s+(?:up|down))"
+                  r"\s+(?:your|jarvis'?s?|his|the)\s+(?:own\s+)?(settings?|config(?:uration)?(?:\s+file)?|config\.?yaml|"
+                  r"preferences|wake(?:\s*word)?\s+(?:threshold|sensitivity)|threshold|sensitivity|"
+                  r"(?:mic(?:rophone)?|hearing|listening)\s+sensitivity)\b", lower) or \
+        re.search(r"\bmake\s+(?:you|jarvis)\s+(?:more|less)\s+sensitive\b", lower)
+    if m:
+        topic = m.group(1) if m.lastindex else "wake word sensitivity"
+        return "own_settings", {"topic": topic}
+
     # "what can you do (on my system)?", "help", "what can I ask you"
     if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:(?:so|and|yeah|ok|okay)\s+)?(?:tell\s+me\s+)?(?:what\s+(?:all\s+)?(?:can|could|do)\s+you\s+"
                     r"(?:do|help\s+(?:me\s+)?with)|what\s+are\s+you\s+(?:capable\s+of|able\s+to\s+do)|what\s+can\s+i\s+"
@@ -196,6 +207,13 @@ def match(text, settings):
     if re.fullmatch(r"(?:hey\s+\w+\s+)?(?:what(?:'s| is) your name|who are you|introduce yourself|"
                     r"tell me about yourself|what should i call you|why are you called \w+)\??", said):
         return "introduce", {}
+
+    # "I speak Indian English", "I have an Indian accent", "switch to normal English"
+    m = re.search(r"\b(?:i\s+(?:speak|talk(?:\s+in)?|have(?:\s+an?)?)|switch(?:\s+back)?\s+to|change\s+(?:it\s+)?to|"
+                  r"use|listen\s+(?:for|to)|set\s+(?:the\s+)?(?:language|accent)\s+to)\s+(?:an?\s+)?"
+                  r"(indian?|hinglish|normal|standard|regular|american|us|british|uk)\s+(?:english|accent)\b", lower)
+    if m:
+        return "set_accent", {"accent": m.group(1)}
 
     # "what's my name", "who am I"; "call me Ankit", "my name is Ankit"
     if re.fullmatch(r"(?:what(?:'?s| is) my name|who am i|do you know my name|what do you call me)\W*", text.strip().lower().replace("’", "'")):

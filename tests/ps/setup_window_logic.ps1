@@ -16,6 +16,9 @@ function Stub($tag) {
     return $o
 }
 function L { Stub @{ Text = '' } }
+# the message over the window: remember what it said
+function Show-Overlay { $script:Overlay = @{ Title = $args[1]; Text = $args[2]; Buttons = (@($args[3]) | ForEach-Object { $_[0] }) -join '/' } }
+function Set-ButtonText($b, $t) { $b.Tag.Text = $t }
 $Ink='ink'; $Muted='muted'; $Faint='faint'; $Accent='accent'; $Good='good'; $Warning='warn'; $Bad='bad'; $Middle='.'
 $Steps = @('Python', 'Python packages', 'Ollama', 'The AI model', 'Voice files', 'Shortcuts and icon', 'Finishing')
 $Weights = @(8, 22, 12, 38, 14, 3, 3)
@@ -54,3 +57,16 @@ $script:State = 'running'; $script:Pos = 0; $script:Partial = ''; Set-Content $s
 Say ([char]0xFEFF + "STEP`t2`tPython packages`nFAIL`tno internet connection. Connect and run Install Jarvis again.`n")
 Read-Status
 "failed: state=$($script:State) title=$($NowTitle.Text) why=$($Carousel.Tag.Cur.Text) s2=$($Stepper.Tag.States[1]) primary=$($Primary.Tag.Text) visible=$($Primary.Visible) secondary=$($Secondary.Tag.Text)"
+"offline: title=$($script:Overlay.Title) buttons=$($script:Overlay.Buttons)"
+foreach ($when in 'install', 'repair', 'clean') { Show-Offline $when; "offline $($when): buttons=$($script:Overlay.Buttons) text=$($script:Overlay.Text)" }
+# repair: choosing Clean reinstall shows the reset box and renames the button
+$Repair = $true; $InstallButton = L; $ResetBox = L; $ResetBox.Visible = $false
+$FixChoice = Stub @{ Kind = 'choice'; Selected = $true; Group = @(); OnSelect = $null }
+$CleanChoice = Stub @{ Kind = 'choice'; Selected = $false; Group = @(); OnSelect = $null }
+Set-ChoiceGroup @($FixChoice, $CleanChoice)
+$onChoice = { param($chosen) $clean = ($chosen -eq $CleanChoice); $ResetBox.Visible = $clean; Set-ButtonText $InstallButton $(if ($clean) { 'Reinstall' } else { 'Repair' }) }
+$FixChoice.Tag.OnSelect = $onChoice; $CleanChoice.Tag.OnSelect = $onChoice
+Select-Choice $CleanChoice
+"clean chosen: fix=$($FixChoice.Tag.Selected) clean=$($CleanChoice.Tag.Selected) reset=$($ResetBox.Visible) button=$($InstallButton.Tag.Text) is-clean=$(Is-Clean)"
+Select-Choice $FixChoice
+"fix chosen: clean=$($CleanChoice.Tag.Selected) reset=$($ResetBox.Visible) button=$($InstallButton.Tag.Text) is-clean=$(Is-Clean)"

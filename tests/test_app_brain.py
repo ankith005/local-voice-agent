@@ -268,9 +268,11 @@ def test_typing_interrupts_a_recording_after_a_false_wake(monkeypatch):
     voice = voice_parts([], wakes=1)
     brain, rec, agent, _ = make(voice=voice)
     brain.start()
-    assert wait_for(lambda: brain.state == "listening")
+    # the false wake has happened, so the slow recording is underway ("listening" before it lasts
+    # only a few ms: too short to see on Windows, whose sleep steps are about 15 ms)
+    assert wait_for(lambda: voice["wake"].times == 0, seconds=5)
     brain.send_text("hello")
-    assert wait_for(lambda: agent.heard == ["hello"], seconds=2)
+    assert wait_for(lambda: agent.heard == ["hello"], seconds=3)
     brain.quit()
 
 
@@ -280,6 +282,8 @@ def test_repeated_empty_wakes_suggest_a_higher_threshold(monkeypatch):
     brain, rec, agent, _ = make(voice=voice)
     brain.start()
     assert wait_for(lambda: any("wake_threshold" in n["text"] for n in rec.names("notice")))
+    note = next(n["text"] for n in rec.names("notice") if "wake_threshold" in n["text"])
+    assert "say what you want right after it" in note and "it's 0.40 now; try 0.50" in note
     assert not any("didn't catch" in n["text"] for n in rec.names("notice"))     # no spam
     brain.quit()
 
@@ -426,7 +430,7 @@ def test_two_near_misses_wake_it_up():
     wake = ScoredWake([0.25, 0.0, 0.28])
     assert brain._woke(wake, None, now=10.0) is False            # first try: almost
     assert brain._woke(wake, None, now=10.5) is False
-    assert brain._woke(wake, None, now=13.0) is True             # second try within 6 s
+    assert brain._woke(wake, None, now=13.0) is True             # second try within 10 s
     assert any("almost heard" in line for line in lines) and any("second try" in line for line in lines)
 
 
@@ -454,3 +458,20 @@ def test_transcriber_falls_back_without_hotwords():
     assert stt.transcribe(np.zeros(1600, np.int16)) == "Open WhatsApp."
     assert calls[0]["hotwords"] == "WhatsApp, loadkom" and calls[0]["beam_size"] == 3
     assert "hotwords" not in calls[1] and stt.hotwords_supported is False
+
+
+def test_wake_scores_from_the_24_dec_log():
+    """Real tries scored 0.26 to 0.98 and half were missed at 0.5; normal talk stayed under 0.25."""
+    from agent.voice.__main__ import voice_settings
+    assert voice_settings({})["wake_threshold"] == 0.4
+    brain = Brain({}, lambda *a, **k: None, log=lambda line: None)
+
+    class Wake(ScoredWake):
+        threshold = 0.4
+    assert brain._woke(Wake([0.44]), None, now=1.0) is True              # 11:25:39 and 11:40:49: missed before
+    brain = Brain({}, lambda *a, **k: None, log=lambda line: None)
+    talk = Wake([0.1, 0.18, 0.22, 0.05])
+    assert not any(brain._woke(talk, None, now=50.0 + i * 3) for i in range(4))   # a near-miss alone never wakes
+    brain = Brain({}, lambda *a, **k: None, log=lambda line: None)
+    tries = Wake([0.26, 0.30])                                           # 11:25:14, then again 8 s later
+    assert brain._woke(tries, None, now=14.0) is False and brain._woke(tries, None, now=22.0) is True

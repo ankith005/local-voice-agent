@@ -67,6 +67,11 @@ class Brain:
         self.last_cancelled = False
         self.last_reply, self.last_did_something = "", False   # for the follow-up after a spoken command
         self.near_try = self.near_frame = -100.0          # wake word near-misses (see _woke)
+        self._dead_since, self._mic_warned = None, False  # microphone sending nothing (see _mic_health)
+        self.mic_retry_seconds = 5.0                      # a microphone that won't open is tried again this often
+        self._mic_change_at, self._new_mic = None, ""     # a microphone plugged in or removed (see mic_changed)
+        self._inputs, self._inputs_now = None, []         # microphones Windows lists: before / after a change
+        self._mic_device, self._mic_plan = None, None     # None = Windows' default; or a microphone's name
         self.mic_test = threading.Event()    # "Test microphone" from the menu
         self._answers = {}
         self._next_id = 0
@@ -76,6 +81,86 @@ class Brain:
     def start(self):
         self.thread = threading.Thread(target=self._run, name="brain", daemon=True)
         self.thread.start()
+
+    def mic_changed(self, name="", inputs=None, initial=False):
+        """(Qt thread) A microphone was plugged in or removed. `name`: Windows' default one now;
+        `inputs`: every microphone Windows lists. `initial`: just the list at start, no change.
+        The change is handled once things settle (Bluetooth connects in a few steps)."""
+        if inputs is not None:
+            self._inputs_now = [str(n) for n in inputs]
+            if initial or self._inputs is None:
+                self._inputs = set(self._inputs_now)
+        if initial:
+            return
+        self._new_mic = name or ""
+        self._mic_change_at = time.monotonic()
+
+    def _plan_mic_change(self):
+        """What to do about a settled microphone change. A new one (a headset): ask, and jump to it
+        if they say yes. One removed: back to Windows' default. Otherwise: follow the default."""
+        self._mic_change_at = None
+        before = self._inputs or set()
+        added = [n for n in self._inputs_now if n not in before]
+        removed = [n for n in before if n not in set(self._inputs_now)]
+        if self._inputs_now:
+            self._inputs = set(self._inputs_now)
+        if added:
+            name = added[0]
+            if self._ask_mic_jump(name):
+                return {"kind": "jump", "name": name, "device": name}     # by name: it may not be the default
+            self.log(f"   staying on {self.voice.get('mic_name', 'this microphone')}")
+            return {"kind": "stay", "name": self.voice.get("mic_name", ""), "device": self.voice.get("mic_name")}
+        if removed and (self._mic_device is None or any(self._mic_device.lower() in r.lower() or
+                                                        r.lower() in self._mic_device.lower() for r in removed)):
+            return {"kind": "back", "name": self._new_mic, "device": None}
+        return {"kind": "follow", "name": self._new_mic, "device": self._mic_device}
+
+    def _apply_hints(self):
+        """Your app, game and folder names help speech recognition spell them; so does your English
+        (standard or Indian, agent/voice/accent.py)."""
+        if not (self.voice and self.voice.get("stt") is not None):
+            return
+        try:
+            from agent.voice import accent  # noqa: PLC0415
+            from agent.voice.__main__ import known_names  # noqa: PLC0415
+            from agent.voice.stt import hint_text  # noqa: PLC0415
+            choice = accent.resolve(self.settings)
+            names = known_names(self.settings)
+            try:
+                names += self.tools.folder_names()
+            except Exception as e:
+                self.log(f"   (folder hints skipped: {e})")
+            if hasattr(self.voice["stt"], "set_hints"):
+                self.voice["stt"].set_hints(names, accent=choice)
+            else:
+                self.voice["stt"].prompt = hint_text(names, limit=80, accent=choice)
+            self.log(f"   speech recognition: {accent.spoken(choice)} ({accent.setting(self.settings)})")
+        except Exception as e:
+            self.log(f"   (hints skipped: {e})")
+
+    def _known_inputs(self):
+        """The sound library's microphones as it last listed them (to see which one is new)."""
+        try:
+            from agent.voice import audio  # noqa: PLC0415
+            return audio.input_names()
+        except Exception:
+            return None
+
+    def _ask_mic_jump(self, name):
+        """ "I see your headset just connected. Shall I move over to it?" Said and shown; a spoken or
+        typed yes or no."""
+        io = VoiceIO(self._speak, self._hear_answer, show=self.log,
+                     show_question=lambda kind, q, options: self.emit(
+                         "question", id=None, kind=kind, text=q, options=options, voice=True))
+        try:
+            from agent.voice.devices import spoken_name  # noqa: PLC0415
+            return bool(io.confirm(f"I see your {spoken_name(name)} just connected. Shall I move over to it?"))
+        except Cancelled:
+            return False
+
+    def _switch_mic_now(self):
+        """True once a microphone change has settled (1.5 s): listening then closes and reopens."""
+        return self._mic_change_at is not None and time.monotonic() - self._mic_change_at > 1.5
 
     def send_text(self, text):
         if text.strip():
@@ -249,17 +334,11 @@ class Brain:
             self.log(f"Voice is off: {e}")
             self.voice = None
             self.emit("notice", text=f"Voice is off ({e}). You can still type to me.")
-        if self.voice and self.voice.get("stt") is not None:     # your folder names help it spell them
-            try:
-                from agent.voice.__main__ import known_names  # noqa: PLC0415
-                from agent.voice.stt import hint_text  # noqa: PLC0415
-                names = known_names(self.settings) + self.tools.folder_names()
-                if hasattr(self.voice["stt"], "set_hints"):
-                    self.voice["stt"].set_hints(names)
-                else:
-                    self.voice["stt"].prompt = hint_text(names, limit=80)
-            except Exception as e:
-                self.log(f"   (folder hints skipped: {e})")
+        self._apply_hints()
+        if hasattr(self.tools, "on_accent"):     # "I speak Indian English": used from the next thing you say
+            self.tools.on_accent = lambda choice: self._apply_hints()
+        if self.voice:
+            self._warm_up_voice()
         name = persona.name(self.settings)
         self.emit("reply", text=f"{name} here. " + (f"Say \"{self.wake_phrase()}\" or type to me." if self.voice
                                                      else "Type to me."))
@@ -298,25 +377,113 @@ class Brain:
         while not self.inbox.empty() and not self.quitting.is_set():
             self.handle(self.inbox.get_nowait(), "chat")
 
+    def _warm_up_voice(self):
+        """Run the wake word, speech recognition and voice once, on silence, before saying
+        "ready": each part's first run is slow, and the wake word needs a second or two of
+        audio before it can hear anything. (24 Dec: right after start, "Hey Jarvis" was missed
+        several times; once he'd woken up once, it was quick.)"""
+        start = time.monotonic()
+        for part in ("wake", "stt", "speaker"):
+            warm = getattr(self.voice.get(part), "warm_up", None)
+            if warm:
+                try:
+                    warm()
+                except Exception as e:          # never stops him from starting
+                    self.log(f"   (warming up {part} skipped: {e})")
+        self.log(f"Voice warmed up in {time.monotonic() - start:.1f} s")
+
+    def _keep_up(self, mic, wake):
+        """If checking for the wake word falls behind the microphone (a busy PC right after
+        sign-in), it would be listening to audio from seconds ago, and a new "Hey Jarvis"
+        wouldn't be heard until it caught up. Skip ahead to now instead."""
+        backlog = getattr(mic, "backlog", None)
+        if not backlog or backlog() <= 12:              # under a second behind: fine
+            return
+        dropped = mic.skip_to_latest(keep=4)   # no wake.reset(): it would be deaf while it refills
+        now = time.monotonic()
+        if now - getattr(self, "_behind_logged", -100.0) > 10:
+            self._behind_logged = now
+            self.log(f"   (listening fell {dropped * 0.08:.1f} s behind; skipped ahead to now)")
+
     def _listen_with_microphone(self):
         """Listen for the wake word, and handle typed messages in between."""
         voice = self.voice
-        with voice["microphone"]() as mic:      # closed while asleep: the mic is really off
+        if self._switch_mic_now():              # changed while asleep or before listening: decide now
+            self._mic_plan = self._plan_mic_change() if self.voice.get("mic_name") is not None else \
+                {"kind": "follow", "name": self._new_mic, "device": None}
+        plan, self._mic_plan = self._mic_plan, None
+        device = self._mic_device
+        if plan:                                # see the new microphone: the sound library lists devices once
+            try:
+                from agent.voice import audio  # noqa: PLC0415
+                before = self._known_inputs()
+                audio.refresh_devices()
+                if plan["kind"] == "jump":
+                    audio.whoosh()              # the jump, heard in the headset
+                device = plan["device"]
+                if isinstance(device, str):     # a microphone by name: its number in the new list
+                    device = audio.find_input(device)
+                    if device is None and plan["kind"] == "jump":    # not by name: whatever appeared just now
+                        device = audio.newest_input(before)
+                        if device is not None:
+                            self.log(f"   {plan['device']} not found by name; using the microphone that just appeared")
+                    if device is None:
+                        self.log(f"⚠ Couldn't find {plan['device']} in the sound library's list; using the default. "
+                                 "It lists: " + " | ".join(audio.input_names()))
+            except Exception as e:
+                self.log(f"   (couldn't refresh the microphone list: {e})")
+                device = None
+            self._mic_device = plan["device"] if device is not None else None
+        try:                                    # closed while asleep: the mic is really off
+            opened = voice["microphone"](device) if device is not None else voice["microphone"]()
+            mic = opened.__enter__()
+        except Exception as e:                  # 24 Dec: mic access off when he started: it didn't open
+            self._no_microphone(e)
+            return
+        try:
             self.mic = mic
+            if plan:                            # which device really opened, for the log
+                try:
+                    from agent.voice.audio import device_name  # noqa: PLC0415
+                    self.log(f"   listening on: {device_name(device)}")
+                except Exception as e:          # only for the log: never stops listening
+                    self.log(f"   (couldn't name the microphone: {e})")
+            if plan and plan["kind"] != "stay":
+                name = plan["name"] or "the default microphone"
+                self.voice["mic_name"] = name
+                self.log(f"Microphone: {name} ({plan['kind']})")
+                if plan["kind"] == "jump":      # his first words, in the headset
+                    self._speak("I'm on your headset now. I'm with you, talk to me.")
+                    from agent.voice.devices import is_bluetooth  # noqa: PLC0415
+                    if is_bluetooth(name):
+                        self.emit("notice", text="You're on a Bluetooth headset mic. It's not as clear as your "
+                                                 "laptop's, so I may mishear you sometimes, more so as you move away "
+                                                 "or the signal gets weak. Stay close if I miss words.")
+                elif plan["kind"] == "back":
+                    self.emit("notice", text=f"Your headset's gone, so I'm listening on {name} again.")
+                else:
+                    self.emit("notice", text=f"Now listening on {name}.")
             self._state("listening")
             voice["wake"].reset()
             mic.clear()
             from agent.voice.audio import level  # noqa: PLC0415
             self.background = deque(maxlen=30)      # the last ~2.4 s while waiting: the room's level
-            for frame in mic.frames():
+            self._dead_since = None
+            for frame in self._mic_frames(mic):
                 if self.quitting.is_set() or self.asleep.is_set():
                     return
-                self.background.append(level(frame))
+                if self._switch_mic_now():
+                    self._mic_plan = self._plan_mic_change()     # may ask: "Shall I move over to it?"
+                    return                              # closed below, then opened again
+                self._mic_health(mic, frame)
+                if frame is not None:
+                    self.background.append(level(frame))
+                    self._keep_up(mic, voice["wake"])
                 if self.mic_test.is_set():
                     self._run_mic_test(mic)
                 elif not self.inbox.empty():
                     self.handle(self.inbox.get_nowait(), "chat")
-                elif self._woke(voice["wake"], frame) and not self._deaf_for_fullscreen():
+                elif frame is not None and self._woke(voice["wake"], frame) and not self._deaf_for_fullscreen():
                     text = self._hear()
                     if not text and self.said_only_wake_words and self.inbox.empty():
                         self._speak("Yes?")          # "Hey Jarvis" twice: they're waiting for me
@@ -334,6 +501,58 @@ class Brain:
                 self._state("listening")
                 voice["wake"].reset()
                 mic.clear()
+        finally:
+            opened.__exit__(None, None, None)
+
+    def _no_microphone(self, error):
+        """The microphone wouldn't open: say so once, keep answering typed messages, try again in 5 s."""
+        if not getattr(self, "_mic_warned", False):
+            self._mic_warned = True
+            self.log(f"⚠ The microphone didn't open ({error})")
+            self.emit("notice", text="I can't hear anything from the microphone. It may be turned off: open "
+                                     "Windows Settings, Privacy & security, Microphone, and turn on microphone "
+                                     "access and \"Let desktop apps access your microphone\". Or it's muted or "
+                                     "unplugged. You can still type to me.")
+        self._state("text-only")
+        until = time.monotonic() + self.mic_retry_seconds    # answer typing meanwhile, then try again
+        while time.monotonic() < until and not self.quitting.is_set() and not self.asleep.is_set():
+            self.wakeup.wait(0.1)
+            self.wakeup.clear()
+            while not self.inbox.empty() and not self.quitting.is_set():
+                self.handle(self.inbox.get_nowait(), "chat")
+
+    @staticmethod
+    def _mic_frames(mic):
+        """The microphone's frames, with None every quarter second when nothing comes, so typed
+        messages are handled even when the microphone sends nothing (24 Dec: mic access turned off
+        in Windows, and the chat stopped answering too)."""
+        try:
+            return mic.frames(timeout=0.25)
+        except TypeError:                   # a simple microphone (tests)
+            return mic.frames()
+
+    def _mic_health(self, mic, frame, now=None):
+        """Nothing at all from the microphone for 3 s (or pure digital silence, which is what Windows
+        sends when microphone access is off): say so once, and say when it's back."""
+        from agent.voice.audio import Microphone  # noqa: PLC0415
+        now = time.monotonic() if now is None else now
+        dead = frame is None or (isinstance(mic, Microphone) and not frame.any())
+        if dead:
+            if self._dead_since is None:
+                self._dead_since = now
+            elif now - self._dead_since > 3 and not self._mic_warned:
+                self._mic_warned = True
+                self.log("⚠ No sound from the microphone (turned off, muted or blocked)")
+                self.emit("notice", text="I can't hear anything from the microphone. It may be turned off: open "
+                                         "Windows Settings, Privacy & security, Microphone, and turn on microphone "
+                                         "access and \"Let desktop apps access your microphone\". Or it's muted. "
+                                         "You can still type to me.")
+        else:
+            self._dead_since = None
+            if self._mic_warned:
+                self._mic_warned = False
+                self.log("   The microphone works again")
+                self.emit("notice", text=f"I can hear the microphone again. Say \"{self.wake_phrase()}\".")
 
     def _deaf_for_fullscreen(self):
         """voice: listen_when_fullscreen: false: a video or game in full screen can't wake Jarvis
@@ -355,15 +574,19 @@ class Brain:
         name = self.voice.get("mic_name", "the default microphone")
         self.emit("notice", text=f"Testing {name}. Talk normally for {seconds:.0f} seconds…")
         mic.clear()
-        levels = []
-        for frame in mic.frames():
+        levels, start = [], time.monotonic()
+        for frame in self._mic_frames(mic):
+            if frame is None:                       # nothing from the microphone at all
+                if time.monotonic() - start >= seconds:
+                    break
+                continue
             levels.append(level(frame))
             if len(levels) % 12 == 0:   # about once a second
                 self.emit("notice", text="level " + "█" * min(30, int(max(levels[-12:]) / 150)) +
                           f"  {max(levels[-12:]):.0f}")
             if len(levels) * FRAME_SECONDS >= seconds:
                 break
-        loud, quiet = max(levels), min(levels)
+        loud, quiet = (max(levels), min(levels)) if levels else (0, 0)
         self.log(f"mic test on {name}: quietest {quiet:.0f}, loudest {loud:.0f}")
         if loud < 50:
             verdict = ("I hear nothing at all: the microphone is muted, blocked, or not the right one. Check "
@@ -381,17 +604,19 @@ class Brain:
         if not hasattr(wake, "score"):                     # a simple detector (tests)
             return wake.heard(frame)
         score = wake.score(frame)
-        threshold = getattr(wake, "threshold", 0.5)
+        if getattr(wake, "last_note", ""):
+            self.log("   " + wake.last_note)
+        threshold = getattr(wake, "threshold", 0.4)
         now = time.monotonic() if now is None else now
         if score >= threshold:
             self.log(f"wake word heard (score {score:.2f})")
             self.near_try = -100.0
             return True
-        if score >= max(0.12, 0.5 * threshold):           # almost
+        if score >= max(0.2, 0.6 * threshold):            # almost
             new_try = now - self.near_frame > 0.8
             self.near_frame = now
             if new_try:
-                if now - self.near_try < 6:
+                if now - self.near_try < 10:               # people pause before saying it again
                     self.log(f"wake word heard on the second try (score {score:.2f})")
                     self.near_try = -100.0
                     return True
@@ -404,10 +629,13 @@ class Brain:
         self.misses = getattr(self, "misses", 0) + 1
         self.log(f"   heard nothing after the wake word ({self.misses} in a row)")
         if self.misses == 3:
-            self.emit("notice", text="I keep waking up without hearing anything. If you didn't say "
-                                     f"\"{self.wake_phrase()}\", "
-                                     "it's background noise: raise wake_threshold in config.local.yaml "
-                                     "(try 0.5), or run: python -m agent.voice check wake")
+            phrase = self.wake_phrase()
+            wake = (self.voice or {}).get("wake")
+            now = float(getattr(wake, "threshold", 0.4))
+            self.emit("notice", text=f"I woke up 3 times but heard nothing after \"{phrase}\". If you said it, "
+                                     f"say what you want right after it, like \"{phrase}, what's the time?\". "
+                                     f"If you didn't, something nearby sounds like it: raise wake_threshold in "
+                                     f"config.local.yaml (it's {now:.2f} now; try {min(0.9, now + 0.1):.2f}).")
 
     def _frames_until_typed(self, skip=3):
         """The microphone, but it stops as soon as you type, so typing never waits on listening.
@@ -415,9 +643,11 @@ class Brain:
         It also notes how loud the recording was, for the log."""
         from agent.voice.audio import level  # noqa: PLC0415
         self.heard_levels = []
-        for frame in self.mic.frames():
+        for frame in self._mic_frames(self.mic):
             if not self.inbox.empty() or self.quitting.is_set() or self.asleep.is_set():
                 return
+            if frame is None:
+                continue
             if skip:
                 skip -= 1
                 continue
@@ -518,7 +748,7 @@ class Brain:
             return
         io = None
         if source == "voice":
-            io = VoiceIO(lambda t: self._speak(t), self._hear_answer, show=self.log,
+            io = VoiceIO(self._speak, self._hear_answer, show=self.log,
                          show_question=lambda kind, q, options: self.emit(
                              "question", id=None, kind=kind, text=q, options=options, voice=True))
             try:                                  # risky actions: a click (or PIN), not a spoken yes
@@ -646,8 +876,8 @@ def default_load_voice(settings, log):
     return {
         "mic_name": mic_name,
         "speaker": Speaker(model, v["effect"]),
-        "stt": Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"]),
+        "stt": Transcriber(v["stt_model"], hints=known_names(settings), beam_size=v["stt_beam"], accent=v["accent"]),
         "wake": WakeWord(v["wake_word"], v["wake_threshold"], v["wake_vad"]),
-        "microphone": lambda: Microphone(v["input_device"]),
+        "microphone": lambda device=None: Microphone(device if device is not None else v["input_device"]),
         "beep": beep,
     }

@@ -72,23 +72,66 @@ class WakeWord:
         self.name = name
         self.threshold = threshold
         self.vad = vad
-        if vad:  # only score audio that contains speech: fewer false triggers from noise
+        self.voice_check = None
+        self.last_note = ""
+        self._blocked_at = -100.0
+        # The voice check (Silero VAD) runs here, not inside openWakeWord: its reset() never clears
+        # the check's memory, which could stay stuck on "nobody is speaking" after a long loud
+        # sound, and every "Hey Jarvis" then scored 0 (24 Dec: deaf for over a minute).
+        if vad:
             try:
-                self.model = Model(wakeword_models=[name], inference_framework="onnx", vad_threshold=vad)
-                return
+                from openwakeword.vad import VAD  # noqa: PLC0415
+                self.voice_check = VAD()
             except Exception:  # older openWakeWord or VAD model missing: carry on without it
                 self.vad = 0.0
         self.model = Model(wakeword_models=[name], inference_framework="onnx")
 
-    def score(self, frame):
+    def score(self, frame, now=None):
         """0 to 1: how sure it is that this frame ends the wake word."""
+        import time  # noqa: PLC0415
         scores = self.model.predict(frame)
-        self.last_score = float(max(scores.values())) if scores else 0.0
-        return self.last_score
+        raw = float(max(scores.values())) if scores else 0.0
+        self.last_note = ""
+        if self.voice_check is not None:
+            self.voice_check(frame)
+            recent = list(self.voice_check.prediction_buffer)[-7:-4]    # 0.3-0.5 s ago, as openWakeWord does
+            speech = max(recent) if recent else 0.0
+            if speech < self.vad:
+                if raw >= self.threshold:
+                    # the wake word is clear but the voice check says nobody spoke: twice in 10 s
+                    # means the check is wrong, so clear its memory and believe the wake word
+                    now = time.monotonic() if now is None else now
+                    if now - self._blocked_at < 10:
+                        self.last_note = f"voice check blocked the wake word twice (score {raw:.2f}); reset it"
+                        self._reset_voice_check()
+                        self._blocked_at = -100.0
+                    else:
+                        self.last_note = f"voice check blocked the wake word (score {raw:.2f}, speech {speech:.2f})"
+                        self._blocked_at = now
+                        raw = 0.0
+                else:
+                    raw = 0.0
+        self.last_score = raw
+        return raw
 
     def heard(self, frame):
         return self.score(frame) >= self.threshold
 
+    def _reset_voice_check(self):
+        if self.voice_check is not None:
+            self.voice_check.reset_states()
+            self.voice_check.prediction_buffer.clear()
+
+    def warm_up(self, seconds=2.0):
+        """Score a moment of silence: the first scores are slow (the models start up) and the
+        detector needs a second or two of audio before it can hear the wake word at all."""
+        import numpy as np  # noqa: PLC0415
+        silence = np.zeros(1280, dtype=np.int16)
+        for _ in range(int(seconds / 0.08)):
+            self.model.predict(silence)
+        self.reset()
+
     def reset(self):
-        """Forget recent audio, e.g. after it fired, so it doesn't fire twice."""
+        """Forget recent audio, e.g. after it fired, so it doesn't fire twice. The voice check too."""
         self.model.reset()
+        self._reset_voice_check()
