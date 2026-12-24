@@ -1,5 +1,7 @@
 # Jarvis: a voice assistant that lives on your PC
 
+https://github.com/user-attachments/assets/1f35a454-b342-4039-9549-8303b789eae4
+
 [![Latest release](https://img.shields.io/github/v/release/ankith005/local-voice-agent?label=download)](https://github.com/ankith005/local-voice-agent/releases/latest)
 [![Tests](https://github.com/ankith005/local-voice-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/ankith005/local-voice-agent/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
