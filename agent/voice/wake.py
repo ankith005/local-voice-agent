@@ -89,6 +89,15 @@ class WakeWord:
     def heard(self, frame):
         return self.score(frame) >= self.threshold
 
+    def warm_up(self, seconds=2.0):
+        """Score a moment of silence: the first scores are slow (the models start up) and the
+        detector needs a second or two of audio before it can hear the wake word at all."""
+        import numpy as np  # noqa: PLC0415
+        silence = np.zeros(1280, dtype=np.int16)
+        for _ in range(int(seconds / 0.08)):
+            self.model.predict(silence)
+        self.reset()
+
     def reset(self):
         """Forget recent audio, e.g. after it fired, so it doesn't fire twice."""
         self.model.reset()

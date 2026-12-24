@@ -68,6 +68,9 @@ DANGEROUS_COMMANDS = (
     (r"\bset-executionpolicy\b", "turns off script protection"),
     (r"\b(?:add|set)-mppreference\b|\bdisablerealtimemonitoring\b", "weakens the antivirus"),
     (r"\bnetsh\b[^\n]*firewall[^\n]*\b(?:off|disable)|\bset-netfirewallprofile\b[^\n]*false", "turns off the firewall"),
+    (r"\bnetsh\b[^\n]*\b(?:wlan\s+(?:connect|disconnect|set)|interface\s+set\s+interface)\b"
+     r"|\b(?:enable|disable|restart)-netadapter\b|\bset-netadapter\b",
+     "switches the Wi-Fi or network on or off, and that's your call, not mine"),
     (r"-(?:e|en|enc|encodedcommand)\s+[a-z0-9+/=]{16,}", "runs a hidden (encoded) command"),
     (r"\b(?:iex|invoke-expression)\b", "runs text as a command"),
     (r"\b(?:curl|wget|iwr|invoke-webrequest|irm|invoke-restmethod)\b[^\n|]*\|\s*(?:iex|sh|bash|powershell|cmd|python)",

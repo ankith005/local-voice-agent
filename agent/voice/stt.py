@@ -47,6 +47,12 @@ class Transcriber:
         self.prompt = hint_text(names, limit=80)
         self.hotwords = ", ".join(dict.fromkeys(names))[:600] or None
 
+    def warm_up(self):
+        """The first transcription is the slow one: do it on a second of silence."""
+        segments, _ = self.model.transcribe(np.zeros(16000, dtype=np.float32), language="en", beam_size=1,
+                                            condition_on_previous_text=False, vad_filter=False)
+        list(segments)                      # it's lazy: this runs it
+
     def transcribe(self, samples):
         audio = np.asarray(samples, dtype=np.float32) / 32768.0
         options = dict(language="en", beam_size=self.beam_size, initial_prompt=self.prompt,

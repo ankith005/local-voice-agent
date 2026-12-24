@@ -34,10 +34,33 @@ class Microphone:
                                      device=device, callback=self._on_audio)
 
     def _on_audio(self, indata, frames, time_info, status):
+        frame = indata[:, 0].copy()
         try:
-            self._queue.put_nowait(indata[:, 0].copy())
-        except queue.Full:  # nobody is reading: drop the oldest audio rather than block
-            pass
+            self._queue.put_nowait(frame)
+        except queue.Full:  # nobody is reading fast enough: drop the oldest audio, keep the newest
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._queue.put_nowait(frame)
+            except queue.Full:
+                pass
+
+    def backlog(self):
+        """How many frames are waiting to be read (each is 80 ms)."""
+        return self._queue.qsize()
+
+    def skip_to_latest(self, keep=4):
+        """Drop old waiting audio, keeping the last `keep` frames. Returns how many were dropped."""
+        dropped = 0
+        while self._queue.qsize() > keep:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+            dropped += 1
+        return dropped
 
     def __enter__(self):
         self.stream.start()

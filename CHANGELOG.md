@@ -3,6 +3,50 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.1.4 – Repair choices and an offline message (2026-12-23)
+
+Ideas from testing v1.1.3 (Batch 1).
+
+### Added
+- **Repair or Clean reinstall.** Repair Jarvis now asks which you want:
+  - **Repair**: checks everything and puts back only what's missing or broken (as before).
+  - **Clean reinstall**: deletes the Python packages and voice files, then installs them fresh.
+    Your settings, routines and the AI model are kept, unless you also tick **Also reset my
+    settings and routines** (a copy goes to Documents first).
+  The installer has `-Clean` and `-ResetSettings` for this.
+- **"You're offline" over the whole window.** Without internet, the setup window says so in a
+  message over a blurred copy of the window, before anything starts, with **Try again**. A
+  repair can carry on offline (it checks what's installed); a first install or a clean
+  reinstall needs the internet. If setup stops for the internet halfway, the same message shows.
+- **He says when the Wi-Fi is off.** Asked to search the internet, check the weather or play
+  a YouTube video while offline, Jarvis used to try several sites and then open a browser page
+  that couldn't load. Now he checks first and says what's wrong, straight away: "Your Wi-Fi is
+  turned off, so I can't search the internet for ... Turn it on from the network icon at the
+  bottom right of the taskbar, then ask me again." He also tells apart Wi-Fi on but not
+  connected, the Wi-Fi adapter turned off in Windows, and connected but no internet.
+- **He never switches the Wi-Fi on or off himself**: a new guardrail blocks commands that turn
+  network adapters on or off (`netsh interface set interface`, `Enable-NetAdapter`, `netsh
+  wlan connect`, ...). Looking (`netsh wlan show`, `Get-NetAdapter`, `ipconfig`) is fine.
+
+### Fixed
+- **"Hey Jarvis" missed right after he started** (several tries needed; quick once he'd woken
+  up once). Two causes, both fixed:
+  - Nothing was warmed up before "ready". Now the wake word, speech recognition and voice each
+    run once on silence first (a few seconds, while the orb shows he's starting), so the first
+    "Hey Jarvis" is heard like any other.
+  - The microphone kept up to 32 s of audio waiting. On a busy PC (just after sign-in) the
+    wake word check fell behind and listened to audio from seconds ago, and when the queue
+    filled up it threw away the *newest* audio, your "Hey Jarvis". Now it drops the oldest,
+    and listening skips ahead to now whenever it's more than a second behind (logged as
+    "skipped ahead").
+- **The offline card was invisible** and its buttons had white corners; the blur didn't show.
+  Now the card has a soft shadow and a smooth rounded edge, the buttons are filled, the blur
+  is taken from the screen as you see it, and pressing **Try again** while still offline says
+  **Still offline**.
+- **The left column of the setup and uninstall windows** never got its own, slightly lighter
+  colour. (Both bugs: PowerShell ignores case, so a panel named `$side` replaced the colour
+  `$Side`. A test now checks that no variable reuses a colour's name.)
+
 ## v1.1.3 – Modern setup and uninstall windows (2026-12-23)
 
 ### Added
@@ -30,6 +74,9 @@ MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
   own question he just listens for your answer, and "I'm good" is taken as that answer rather
   than as "I'm done". After a plain answer or a chat he listens quietly (the ring shows it).
   Only after doing something does he ask, and then in different words each time.
+
+- **README**: the setup and uninstall windows, where to extract (not a OneDrive folder), and
+  when Jarvis asks "Anything else?".
 
 ### Fixed
 - **The "!" on "Python packages" in test builds**: they were built without `requirements.lock`,

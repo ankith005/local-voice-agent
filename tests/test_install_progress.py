@@ -160,6 +160,14 @@ def test_setup_window_follows_an_install():
     assert "state=done title=Jarvis is ready" in out and "finished=True progress=False percent=100" in out
     assert "states=done,done,done,done,warn,done,done" in out
     assert "state=failed title=Setup stopped" in out and "s2=fail primary=Try again visible=True" in out
+    # no internet: a message over the whole window (Batch 1 idea #19)
+    assert "offline: title=You're offline buttons=Not now/Try again" in out
+    assert "offline install: buttons=Cancel/Try again" in out and "about 6 GB" in out
+    assert "offline repair: buttons=Continue offline/Try again" in out
+    assert "offline clean: buttons=Cancel/Try again" in out
+    # Repair or Clean reinstall (Batch 1 idea #18)
+    assert "clean chosen: fix=False clean=True reset=True button=Reinstall is-clean=True" in out
+    assert "fix chosen: clean=False reset=False button=Repair is-clean=False" in out
 
 
 @needs_powershell
@@ -232,3 +240,35 @@ def test_uninstall_opens_a_window_that_says_goodbye():
     # never deletes a developer copy, a home folder or a drive, or a folder that isn't Jarvis
     assert "-not $DevCopy" in text and "$Root -ne $home_" in text and "$Root.Length -gt 3" in text
     assert "agent\\guardrails.py" in text and "Install Jarvis.cmd" in text
+
+
+def test_clean_reinstall_keeps_your_settings_unless_asked():
+    text = (ROOT / "scripts" / "install.ps1").read_text(encoding="ascii")
+    assert "[switch]$Clean" in text and "[switch]$ResetSettings" in text
+    block = text[text.index("if ($Clean) {"):text.index("Step 1 'Python'")]
+    assert "'.venv', 'models', 'data\\index'" in block                 # what a clean reinstall deletes
+    assert "agent\\.(tray|app)" in block                              # Jarvis is stopped first
+    # settings and routines go only with -ResetSettings, and are copied to Documents first
+    reset = block[block.index("if ($ResetSettings) {"):]
+    assert reset.index("Copy-Item") < reset.index("Remove-Item")
+    assert block.count("*.local.yaml") == 1 and "MyDocuments" in reset
+    window = (ROOT / "scripts" / "setup_window.ps1").read_text(encoding="ascii")
+    assert "' -Clean'" in window and "' -ResetSettings'" in window and "Test-Online" in window
+    common = (ROOT / "scripts" / "ui_common.ps1").read_text(encoding="ascii")
+    for needed in ("function Add-Choice", "function Show-Overlay", "function Blur-Window", "$script:OverlayAction"):
+        assert needed in common, needed
+
+
+def test_no_variable_takes_a_colours_name():
+    """PowerShell ignores case: "$side = New-Object Panel" replaces the colour $Side, and
+    "$card = ..." replaces $Card. That left the side column without its colour and the
+    offline card invisible. Only the colour's own definition may assign its name."""
+    import re
+    common = (ROOT / "scripts" / "ui_common.ps1").read_text(encoding="ascii")
+    colours = {c.lower() for c in re.findall(r"\$(\w+) = Rgb", common)}
+    assert {"card", "side", "ink", "bg", "raised"} <= colours
+    for name in ("ui_common.ps1", "setup_window.ps1", "uninstall_window.ps1"):
+        text = (ROOT / "scripts" / name).read_text(encoding="ascii")
+        for m in re.finditer(r"\$(\w+)\s*=(?!=)", text):
+            if m.group(1).lower() in colours:
+                assert text[m.end():m.end() + 6].strip().startswith("Rgb"), (name, m.group(0), text.count("\n", 0, m.start()) + 1)

@@ -16,7 +16,7 @@
 # Run on its own (no -Status) it is the console installer, as before.
 #   -NoDesktop   no shortcut on the Desktop (and remove one from an earlier install)
 #   -NoStartup   don't start Jarvis at sign-in (and remove that shortcut)
-param([switch]$NoStart, [string]$Status, [switch]$NoDesktop, [switch]$NoStartup)
+param([switch]$NoStart, [string]$Status, [switch]$NoDesktop, [switch]$NoStartup, [switch]$Clean, [switch]$ResetSettings)
 
 # 'Continue' on purpose: in Windows PowerShell, 'Stop' turns any warning a program prints
 # into a crash. Each step checks $LASTEXITCODE instead.
@@ -125,6 +125,43 @@ if (-not $Online) { Warn 'no internet connection: only steps that are already do
 # about every script. They are the files you chose to install, so clear the mark once.
 Get-ChildItem -Path $Root -Recurse -File -Force -ErrorAction SilentlyContinue |      # -Force: hidden ones too
     Where-Object { $_.FullName -notlike '*\.venv\*' } | Unblock-File -ErrorAction SilentlyContinue
+
+# ------------------------------------------------------------------ clean reinstall
+# -Clean (Repair > Clean reinstall): delete what the installer made, then install it all fresh.
+# Kept: your settings and routines (unless -ResetSettings, which copies them to Documents
+# first), and the AI model (Ollama keeps it; it's checked again in step 4).
+if ($Clean) {
+    Say 'Clean reinstall: removing the old Python packages and voice files...'
+    Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'agent\.(tray|app)' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 800                       # let Jarvis's files close
+    if ($ResetSettings) {
+        $mine = @(Get-ChildItem -Path $Root -Filter '*.local.yaml' -File -ErrorAction SilentlyContinue)
+        $teach = Join-Path $Root 'teach'
+        if ($mine.Count -or (Test-Path $teach)) {
+            $copy = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('Jarvis settings backup ' + (Get-Date -Format 'yyyy-MM-dd HHmm'))
+            New-Item -ItemType Directory -Force -Path $copy | Out-Null
+            $mine | Copy-Item -Destination $copy
+            if (Test-Path $teach) { Copy-Item -Path $teach -Destination $copy -Recurse }
+            $mine | Remove-Item -Force -ErrorAction SilentlyContinue
+            if (Test-Path $teach) { Remove-Item -Path $teach -Recurse -Force -ErrorAction SilentlyContinue }
+            Report 'INFO' "Your old settings and routines are copied to $copy"
+        }
+    }
+    $gone = @()
+    foreach ($dir in '.venv', 'models', 'data\index') {
+        $path = Join-Path $Root $dir
+        if (Test-Path $path) {
+            Remove-Item -Path $path -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path $path) { Fail "could not delete the $dir folder: a file in it is still open. Close Jarvis (right-click his face, Quit) and try again." }
+            $gone += $dir
+        }
+    }
+    Get-ChildItem -Path (Join-Path $Root 'agent') -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    if ($gone.Count) { Write-Host ('      removed: ' + ($gone -join ', ')) }
+}
 
 # ------------------------------------------------------------------ 1. Python
 Step 1 'Python'

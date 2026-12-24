@@ -20,13 +20,20 @@ Jarvis's icon everywhere (taskbar, shortcuts, Settings → Apps). See the [chang
 
 1. Go to **[Releases](https://github.com/ankith005/local-voice-agent/releases/latest)**
    and download **`Jarvis-vX.Y.Z-windows.zip`**.
-2. Extract it somewhere it can stay, for example your **Documents** folder. Jarvis runs
-   from there, so don't leave it in Downloads.
+2. Extract it somewhere it can stay, for example `C:\Users\<you>\Apps`. Jarvis runs from
+   there, so don't leave it in Downloads. Avoid a folder that **OneDrive** syncs (Documents or
+   Desktop often are): it would upload 6 GB and can lock files. The setup window warns you.
 3. Open the **`Jarvis`** folder and double-click **`Install Jarvis.cmd`**.
 
-That's it. A setup window opens and does everything by itself. It shows each step with a tick
-as it finishes, how far the big downloads have got, and what each choice is for. The first
-install takes a while, because it downloads about 6 GB:
+That's it. A setup window opens, in three pages:
+
+- **Welcome**: where Jarvis installs, the download size, your free disk space, and two choices
+  (a Desktop shortcut, start when you sign in). Nothing starts until you press **Install**.
+- **Installing**: each step on the left fills in as it finishes, a progress bar shows how far
+  the big downloads have got, and cards explain what's happening (and why it takes a while).
+- **Finished**: how long it took, and **Start Jarvis now**.
+
+The first install takes a while, because it downloads about 6 GB:
 
 | Step | What | Size |
 |---|---|---|
@@ -62,7 +69,9 @@ RTX 4050 laptop with 16 GB RAM). Without one he still works, just slower.
   always a **Cancel** link. You can also type or paste an answer (handy for links).
 - **Drag** him anywhere. He remembers where you left him.
 - **Talk:** say **"Hey Jarvis"**, wait for the beep, then your command. With the chat
-  closed, what you said and his answer pop up as speech bubbles above him.
+  closed, what you said and his answer pop up as speech bubbles above him. After he's done
+  something he asks "Anything else?" and listens again, no wake word needed; after he's asked
+  you something, he just waits for your answer. Say "that's it" or nothing to end.
 - **Right-click** him for: Open chat, 🧩 Routines, Test microphone, Sleep/Wake, Start when I
   sign in, Show log, Quit.
 
@@ -245,14 +254,20 @@ Things he learns as you go (apps you added, your name, your routines) are saved 
 
 ## Update or uninstall
 
+- **Repair:** use **Repair Jarvis** in his folder. Choose **Repair** to put back only what's
+  missing or broken, or **Clean reinstall** to delete the Python packages and voice files and
+  install them fresh. Your settings, routines and the AI model are kept either way, unless you
+  tick **Also reset my settings and routines** (a copy goes to Documents first).
 - **Update:** download the new release, extract it **over** your `Jarvis` folder (your
   `*.local.yaml` settings aren't in the download, so they stay), and run
   `Install Jarvis.cmd` again. It only adds what's new. Updating from 0.x to 1.0 keeps your
   settings, apps and permissions.
 - **Uninstall:** use **Uninstall Jarvis** (in his folder, the Start menu, or Settings → Apps →
-  Jarvis → Uninstall). It stops Jarvis, removes his shortcuts and offers to delete the AI model.
-  Then delete the `Jarvis` folder. Ollama and Python stay installed in case other apps use
-  them; remove them in Settings → Apps.
+  Jarvis → Uninstall). An uninstall window shows what gets removed and lets you choose: delete
+  the `Jarvis` folder (done right away), keep a copy of your settings and routines in
+  Documents, and also delete the AI model. Each step ticks off as it goes. Ollama and Python
+  stay installed in case other apps use them; remove them in Settings → Apps. Prefer a plain
+  console? Run `Uninstall Jarvis.cmd /console`.
 
 ## Privacy
 
@@ -317,9 +332,10 @@ agent/browser_tabs.py, window_tabs.py   reusing and closing browser tabs; Explor
 agent/voice/        wake word, speech recognition, speech output, the voice loop
 agent/app/          the desktop app: brain.py (agent + voice thread), ui.py (orb, bubbles, chat),
                     routine_window.py (the routine canvas), look.py, icon.py
-assets/             jarvis.ico
+assets/             jarvis.ico, jarvis.png, uninstall.ico
 bench/              model benchmark
-scripts/            install.ps1, uninstall.ps1, build_release.py, check_files.py, developer setup
+scripts/            install.ps1 / uninstall.ps1, their windows (setup_window.ps1, uninstall_window.ps1,
+                    ui_common.ps1), build_release.py, check_files.py, developer setup
 docs/               how it works, roadmap, Daily Launcher, design decisions
 tests/              unit tests (python -m pytest)
 ```

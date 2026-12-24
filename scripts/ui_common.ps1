@@ -53,6 +53,7 @@ function Rgb($hex) { return [System.Drawing.ColorTranslator]::FromHtml($hex) }
 function Fade($color, $alpha) { return [System.Drawing.Color]::FromArgb([int][math]::Max([double]0, [math]::Min([double]255, 255 * $alpha)), $color) }
 $Bg = Rgb '#0b1220'; $Side = Rgb '#0f1829'; $Card = Rgb '#141e31'; $Track = Rgb '#1f2b42'; $Line = Rgb '#1b2740'
 $Ink = Rgb '#eef3f9'; $Muted = Rgb '#8fa3ba'; $Faint = Rgb '#5f7390'; $Accent = Rgb '#2fd3ff'; $AccentHover = Rgb '#6be0ff'
+$Raised = Rgb '#243250'; $RaisedHover = Rgb '#2e3f63'
 $Good = Rgb '#4ade80'; $Warning = Rgb '#f2a33a'; $Bad = Rgb '#ff6b6b'; $BadHover = Rgb '#ff8f8f'; $ButtonHover = Rgb '#1c283f'
 $Middle = [string][char]0x00B7; $Tick = [string][char]0x2713
 function Font($size, $style = 'Regular', $family = 'Segoe UI') {
@@ -133,6 +134,7 @@ function Add-Button($parent, $text, $x, $y, $w, $kind) {
         switch ($t.Kind) {
             'primary' { $fill = if ($t.Hover) { $AccentHover } else { $Accent }; $fore = $Bg }
             'danger' { $fill = if ($t.Hover) { $BadHover } else { $Bad }; $fore = $Bg }
+            'secondary' { $fill = if ($t.Hover) { $RaisedHover } else { $Raised }; $fore = $Ink }
             default { $fill = if ($t.Hover) { $ButtonHover } else { $Card }; $fore = $Ink }
         }
         $path = Round-Path 0 0 ($sender.Width - 1) ($sender.Height - 1) (S 8)
@@ -198,10 +200,10 @@ function Add-Check($parent, $text, $x, $y, $w, $checked = $true) {
             }
             $pen.Dispose()
         }
-        $ink = if ($sender.Enabled) { $Ink } else { $Faint }
+        $textColour = if ($sender.Enabled) { $Ink } else { $Faint }
         $rect = New-Object System.Drawing.Rectangle(($bx + $box + (S 12)), 0, ($sender.Width - $box - (S 14)), $sender.Height)
         $flags = [System.Windows.Forms.TextFormatFlags]'Left, VerticalCenter, EndEllipsis, SingleLine'
-        [System.Windows.Forms.TextRenderer]::DrawText($g, $sender.Text, $sender.Font, $rect, $ink, $flags)
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $sender.Text, $sender.Font, $rect, $textColour, $flags)
     })
     $parent.Controls.Add($c)
     $script:UiAnimated += $c
@@ -391,7 +393,176 @@ function Show-CarouselCard($carousel, $title, $text, $index, $count, $color = $A
     $carousel.Invalidate()
 }
 
+# ------------------------------------------------------------------ a choice card
+# One of a few options (like radio buttons): a card with a round marker, a title and a line
+# of text. Click anywhere on it to choose it. Group cards with Set-ChoiceGroup.
+function Add-Choice($parent, $title, $text, $x, $y, $w, $h, $selected = $false) {
+    $c = New-Object System.Windows.Forms.Panel
+    $c.Location = P $x $y; $c.Size = Z $w $h; $c.BackColor = $parent.BackColor
+    $c.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $c.Tag = @{ Kind = 'choice'; Title = $title; Text = $text; Selected = $selected; Hover = $false; Group = @(); OnSelect = $null }
+    Smooth $c
+    $c.Add_Paint({
+        param($sender, $e)
+        $t = $sender.Tag; $g = $e.Graphics; $g.Clear($sender.BackColor); $g.SmoothingMode = 'AntiAlias'
+        $w = $sender.Width - 1; $h = $sender.Height - 1
+        Fill-Round $g $(if ($t.Selected) { $Track } else { $Card }) 0 0 $w $h (S 12)
+        $edge = if ($t.Selected) { $Accent } elseif ($t.Hover) { $Muted } else { $Line }
+        $path = Round-Path 1 1 ($w - 2) ($h - 2) (S 11)
+        $pen = New-Object System.Drawing.Pen($edge, [float]$(if ($t.Selected) { S 2 } else { 1 })); $g.DrawPath($pen, $path); $pen.Dispose(); $path.Dispose()
+        # the round marker
+        $r = S 10; $cx = S 26; $cy = S 26
+        $pen = New-Object System.Drawing.Pen($(if ($t.Selected) { $Accent } else { $Muted }), [float](S 2))
+        $g.DrawEllipse($pen, ($cx - $r), ($cy - $r), ($r * 2), ($r * 2)); $pen.Dispose()
+        if ($t.Selected) {
+            $dot = S 5; $brush = New-Object System.Drawing.SolidBrush($Accent)
+            $g.FillEllipse($brush, ($cx - $dot), ($cy - $dot), ($dot * 2), ($dot * 2)); $brush.Dispose()
+        }
+        $left = S 48
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $t.Title, (F 11 'Bold'),
+            (New-Object System.Drawing.Rectangle($left, (S 13), ($sender.Width - $left - (S 14)), (S 26))), $Ink,
+            [System.Windows.Forms.TextFormatFlags]'Left, Top, SingleLine, EndEllipsis')
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $t.Text, (F 9.5),
+            (New-Object System.Drawing.Rectangle($left, (S 40), ($sender.Width - $left - (S 14)), ($sender.Height - (S 44)))), $Muted,
+            [System.Windows.Forms.TextFormatFlags]'Left, Top, WordBreak, EndEllipsis')
+    })
+    $c.Add_MouseEnter({ $this.Tag.Hover = $true; $this.Invalidate() })
+    $c.Add_MouseLeave({ $this.Tag.Hover = $false; $this.Invalidate() })
+    $c.Add_Click({ Select-Choice $this })
+    $parent.Controls.Add($c)
+    return $c
+}
+function Set-ChoiceGroup($choices) { foreach ($c in $choices) { $c.Tag.Group = $choices } }
+function Select-Choice($choice) {
+    foreach ($c in $choice.Tag.Group) { $c.Tag.Selected = ($c -eq $choice); $c.Invalidate() }
+    if ($choice.Tag.OnSelect) { & $choice.Tag.OnSelect $choice }
+}
+
+# ------------------------------------------------------------------ a message over the window
+# Covers the whole window with a blurred, darkened copy of itself and puts a card in the
+# middle: for things nobody should miss, like "You're offline". $buttons: @(text, kind, action).
+function Blur-Window($form) {
+    $w = $form.ClientSize.Width; $h = $form.ClientSize.Height
+    $shot = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($shot)
+    try {
+        # what's on the screen right now: the window exactly as you see it
+        $g.CopyFromScreen($form.PointToScreen((New-Object System.Drawing.Point(0, 0))), (New-Object System.Drawing.Point(0, 0)), $form.ClientSize)
+    } catch {
+        Write-Host "overlay: screen copy failed ($($_.Exception.Message)); drawing the controls instead"
+        $g.Clear($Bg)
+        $controls = @($form.Controls)
+        for ($i = $controls.Count - 1; $i -ge 0; $i--) {        # back to front
+            $ctl = $controls[$i]
+            if ($ctl.Visible -and $ctl.Width -gt 0 -and $ctl.Height -gt 0) { try { $ctl.DrawToBitmap($shot, $ctl.Bounds) } catch { } }
+        }
+    }
+    $g.Dispose()
+    # a blur: shrink it a lot, then stretch it back smoothly (twice, for a softer result)
+    $soft = $shot
+    foreach ($factor in 5, 12) {
+        $sw = [int][math]::Max([double]1, [math]::Floor($w / $factor)); $sh = [int][math]::Max([double]1, [math]::Floor($h / $factor))
+        $small = New-Object System.Drawing.Bitmap($sw, $sh)
+        $g = [System.Drawing.Graphics]::FromImage($small); $g.InterpolationMode = 'HighQualityBilinear'
+        $g.DrawImage($soft, 0, 0, $sw, $sh); $g.Dispose()
+        $big = New-Object System.Drawing.Bitmap($w, $h)
+        $g = [System.Drawing.Graphics]::FromImage($big); $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'Half'
+        $g.DrawImage($small, 0, 0, $w, $h); $g.Dispose(); $small.Dispose()
+        if (-not [object]::ReferenceEquals($soft, $shot)) { $soft.Dispose() }
+        $soft = $big
+    }
+    $shot.Dispose()
+    $g = [System.Drawing.Graphics]::FromImage($soft)
+    $shade = New-Object System.Drawing.SolidBrush((Fade $Bg 0.6)); $g.FillRectangle($shade, 0, 0, $w, $h); $shade.Dispose(); $g.Dispose()
+    return $soft
+}
+
+function Show-Overlay($form, $title, $text, $buttons, $icon = 'offline') {
+    # Careful with names here: PowerShell ignores case, so $card would be $Card (the colour).
+    Hide-Overlay
+    $layer = New-Object System.Windows.Forms.Panel
+    $layer.Location = New-Object System.Drawing.Point(0, 0); $layer.Size = $form.ClientSize; $layer.BackColor = $Bg
+    $picture = $null
+    try { $picture = Blur-Window $form } catch { Write-Host "overlay: blur failed ($($_.Exception.Message))" }
+    # the card, in logical units (S scales them), centred
+    $cw = 480; $ch = 300
+    $lx = [math]::Floor(($layer.Width / $script:Scale - $cw) / 2); $ly = [math]::Floor(($layer.Height / $script:Scale - $ch) / 2)
+    $layer.Tag = @{ Picture = $picture; Box = (New-Object System.Drawing.Rectangle((S $lx), (S $ly), (S $cw), (S $ch))); Icon = $icon }
+    Smooth $layer
+    $layer.Add_Paint({
+        param($sender, $e)
+        $t = $sender.Tag; $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'
+        if ($t.Picture) { $g.DrawImageUnscaled($t.Picture, 0, 0) } else { $g.Clear($Bg) }
+        $r = $t.Box
+        for ($k = 10; $k -ge 1; $k--) {                       # a soft shadow under the card
+            Fill-Round $g (Fade ([System.Drawing.Color]::Black) 0.035) ($r.X - $k) ($r.Y - $k + (S 8)) ($r.Width + 2 * $k) ($r.Height + 2 * $k) (S (16 + $k))
+        }
+        Fill-Round $g $Card $r.X $r.Y $r.Width $r.Height (S 16)
+        $edge = Round-Path ($r.X + 0.5) ($r.Y + 0.5) ($r.Width - 1) ($r.Height - 1) (S 16)
+        $pen = New-Object System.Drawing.Pen($Track, [float]1); $g.DrawPath($pen, $edge); $pen.Dispose(); $edge.Dispose()
+        # the icon: a glowing circle with wi-fi waves crossed out (or an exclamation mark)
+        $cx = $r.X + $r.Width / 2; $cy = $r.Y + (S 58)
+        foreach ($ring in @(@(40, 0.07), @(32, 0.16))) {
+            $rad = S $ring[0]; $brush = New-Object System.Drawing.SolidBrush((Fade $Warning $ring[1]))
+            $g.FillEllipse($brush, ($cx - $rad), ($cy - $rad), (2 * $rad), (2 * $rad)); $brush.Dispose()
+        }
+        $pen = New-Object System.Drawing.Pen($Warning, [float](S 3)); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+        if ($t.Icon -eq 'offline') {
+            $base = $cy + (S 9)
+            foreach ($wave in 18, 11) { $rad = S $wave; $g.DrawArc($pen, ($cx - $rad), ($base - $rad), (2 * $rad), (2 * $rad), 225, 90) }
+            $dot = S 3; $brush = New-Object System.Drawing.SolidBrush($Warning)
+            $g.FillEllipse($brush, ($cx - $dot), ($base - $dot), (2 * $dot), (2 * $dot)); $brush.Dispose()
+            $slash = New-Object System.Drawing.Pen($Card, [float](S 7)); $slash.StartCap = 'Round'; $slash.EndCap = 'Round'
+            $g.DrawLine($slash, ($cx - (S 17)), ($cy - (S 15)), ($cx + (S 17)), ($cy + (S 17))); $slash.Dispose()
+            $g.DrawLine($pen, ($cx - (S 17)), ($cy - (S 15)), ($cx + (S 17)), ($cy + (S 17)))
+        } else {
+            $g.DrawLine($pen, $cx, ($cy - (S 14)), $cx, ($cy + (S 4)))
+            $g.DrawLine($pen, $cx, ($cy + (S 13)), $cx, ($cy + (S 13)))
+        }
+        $pen.Dispose()
+    })
+    $heading = Add-Label $layer $title ($lx + 24) ($ly + 112) ($cw - 48) 34 (Font 16 'Bold') $Ink; $heading.TextAlign = 'MiddleCenter'
+    $words = Add-Label $layer $text ($lx + 36) ($ly + 150) ($cw - 72) 72 (Font 10.5) $Muted; $words.TextAlign = 'TopCenter'
+    $bw = 180; $gap = 14; $n = @($buttons).Count
+    $bx = $lx + ($cw - ($n * $bw + ($n - 1) * $gap)) / 2
+    for ($i = 0; $i -lt $n; $i++) {
+        $spec = @($buttons)[$i]
+        $button = Add-Button $layer $spec[0] ($bx + $i * ($bw + $gap)) ($ly + 230) $bw $spec[1]
+        $button.BackColor = $Card                              # it sits on the card, not the layer
+        $button.Tag.Action = $spec[2]
+        # not here: removing the overlay inside its own button's click can crash WinForms;
+        # Step-Animations does it on the next tick
+        $button.Add_Click({ $script:OverlayAction = @{ Act = $this.Tag.Action } })
+    }
+    $form.Controls.Add($layer)
+    $layer.BringToFront()
+    $script:Overlay = $layer
+}
+function Hide-Overlay {
+    if ($script:Overlay) {
+        $o = $script:Overlay; $script:Overlay = $null
+        $o.Parent.Controls.Remove($o)
+        if ($o.Tag.Picture) { $o.Tag.Picture.Dispose() }
+        $o.Dispose()
+    }
+}
+
+# ------------------------------------------------------------------ the internet
+function Test-Online {
+    # quick: no network at all is known at once; otherwise one small request to PyPI
+    try { if (-not [System.Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable()) { return $false } } catch { }
+    try {
+        Invoke-WebRequest -Uri 'https://pypi.org/simple/pip/' -Method Head -TimeoutSec 6 -UseBasicParsing | Out-Null
+        return $true
+    } catch { return $false }
+}
+
 function Step-Animations($dt) {
+    if ($script:OverlayAction) {                  # an overlay button was pressed
+        $act = $script:OverlayAction.Act; $script:OverlayAction = $null
+        Hide-Overlay
+        if ($act) { & $act }
+    }
     foreach ($c in $script:UiAnimated) {
         $t = $c.Tag
         switch ($t.Kind) {
@@ -417,20 +588,20 @@ function Step-Animations($dt) {
 
 function Add-Brand($form, $version) {
     # the left column: the orb, the name, the version; returns the panel (steps go under it)
-    $side = New-Object System.Windows.Forms.Panel
-    $side.Location = P 0 0; $side.Size = Z 280 580; $side.BackColor = $Side
-    $form.Controls.Add($side)
+    $column = New-Object System.Windows.Forms.Panel
+    $column.Location = P 0 0; $column.Size = Z 280 580; $column.BackColor = $Side
+    $form.Controls.Add($column)
     $pic = New-Object System.Windows.Forms.PictureBox
     $pic.Image = Load-Image (Join-Path $Root 'assets\jarvis.png')
     $pic.SizeMode = 'Zoom'; $pic.Location = P 92 40; $pic.Size = Z 96 96; $pic.BackColor = $Side
-    $side.Controls.Add($pic)
-    $name = Add-Label $side 'Jarvis' 0 146 280 44 (Font 22 'Bold') $Ink; $name.TextAlign = 'MiddleCenter'
-    $what = Add-Label $side 'Local voice assistant' 0 190 280 22 (Font 10) $Muted; $what.TextAlign = 'MiddleCenter'
-    $ver = Add-Label $side $version 0 212 280 20 (Font 9) $Faint; $ver.TextAlign = 'MiddleCenter'
+    $column.Controls.Add($pic)
+    $name = Add-Label $column 'Jarvis' 0 146 280 44 (Font 22 'Bold') $Ink; $name.TextAlign = 'MiddleCenter'
+    $what = Add-Label $column 'Local voice assistant' 0 190 280 22 (Font 10) $Muted; $what.TextAlign = 'MiddleCenter'
+    $ver = Add-Label $column $version 0 212 280 20 (Font 9) $Faint; $ver.TextAlign = 'MiddleCenter'
     $rule = New-Object System.Windows.Forms.Panel
     $rule.Location = P 40 246; $rule.Size = Z 200 1; $rule.BackColor = $Line
-    $side.Controls.Add($rule)
-    return $side
+    $column.Controls.Add($rule)
+    return $column
 }
 
 function New-Window($title) {

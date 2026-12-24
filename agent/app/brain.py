@@ -260,6 +260,8 @@ class Brain:
                     self.voice["stt"].prompt = hint_text(names, limit=80)
             except Exception as e:
                 self.log(f"   (folder hints skipped: {e})")
+        if self.voice:
+            self._warm_up_voice()
         name = persona.name(self.settings)
         self.emit("reply", text=f"{name} here. " + (f"Say \"{self.wake_phrase()}\" or type to me." if self.voice
                                                      else "Type to me."))
@@ -298,6 +300,34 @@ class Brain:
         while not self.inbox.empty() and not self.quitting.is_set():
             self.handle(self.inbox.get_nowait(), "chat")
 
+    def _warm_up_voice(self):
+        """Run the wake word, speech recognition and voice once, on silence, before saying
+        "ready": each part's first run is slow, and the wake word needs a second or two of
+        audio before it can hear anything. (24 Dec: right after start, "Hey Jarvis" was missed
+        several times; once he'd woken up once, it was quick.)"""
+        start = time.monotonic()
+        for part in ("wake", "stt", "speaker"):
+            warm = getattr(self.voice.get(part), "warm_up", None)
+            if warm:
+                try:
+                    warm()
+                except Exception as e:          # never stops him from starting
+                    self.log(f"   (warming up {part} skipped: {e})")
+        self.log(f"Voice warmed up in {time.monotonic() - start:.1f} s")
+
+    def _keep_up(self, mic, wake):
+        """If checking for the wake word falls behind the microphone (a busy PC right after
+        sign-in), it would be listening to audio from seconds ago, and a new "Hey Jarvis"
+        wouldn't be heard until it caught up. Skip ahead to now instead."""
+        backlog = getattr(mic, "backlog", None)
+        if not backlog or backlog() <= 12:              # under a second behind: fine
+            return
+        dropped = mic.skip_to_latest(keep=4)   # no wake.reset(): it would be deaf while it refills
+        now = time.monotonic()
+        if now - getattr(self, "_behind_logged", -100.0) > 10:
+            self._behind_logged = now
+            self.log(f"   (listening fell {dropped * 0.08:.1f} s behind; skipped ahead to now)")
+
     def _listen_with_microphone(self):
         """Listen for the wake word, and handle typed messages in between."""
         voice = self.voice
@@ -312,6 +342,7 @@ class Brain:
                 if self.quitting.is_set() or self.asleep.is_set():
                     return
                 self.background.append(level(frame))
+                self._keep_up(mic, voice["wake"])
                 if self.mic_test.is_set():
                     self._run_mic_test(mic)
                 elif not self.inbox.empty():

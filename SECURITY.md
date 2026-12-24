@@ -27,7 +27,7 @@ in [`agent/guardrails.py`](agent/guardrails.py). They can't be switched off.
 
 | Rule | What it means |
 |---|---|
-| **Dangerous commands** | Never run: wiping or formatting drives, deleting in bulk (`del /s`, `rd /s`, `rm -rf`, `Remove-Item -Recurse`), shutdown, registry and boot changes, user accounts, taking ownership of files, weakening the antivirus or firewall, hidden (encoded) or downloaded-and-run scripts, script hosts malware uses, new services or scheduled tasks. |
+| **Dangerous commands** | Never run: wiping or formatting drives, deleting in bulk (`del /s`, `rd /s`, `rm -rf`, `Remove-Item -Recurse`), shutdown, registry and boot changes, user accounts, taking ownership of files, weakening the antivirus or firewall, switching the Wi-Fi or network adapters on or off, hidden (encoded) or downloaded-and-run scripts, script hosts malware uses, new services or scheduled tasks. |
 | **Protected places** | Never deleted, created in or written to: Windows, Program Files, ProgramData, the root of any drive, your user folder itself (and Desktop, Documents, Downloads themselves; what's *in* them is yours), AppData, `.ssh`, and Jarvis's own code, rules and settings. |
 | **Text can't give orders** | A link or command that only appeared in something Jarvis *read* (web results, news, file and folder names, your notes), not in your own words, is never opened or run. This protects against prompt injection: a web page or a file can't tell Jarvis what to do. |
 | **Limits per request** | At most 15 things opened, 6 commands run, 3 folders deleted, 5 created, 25 windows or tabs closed, 1 Recycle Bin emptying, per request (per step in a routine). |

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from agent import discover, guardrails, online, persona, projects, routines
+from agent import discover, guardrails, network, online, persona, projects, routines
 from agent.routines import split_steps
 from agent.permissions import Permissions
 from agent.understand import Cancelled
@@ -116,6 +117,10 @@ class System:
             "Accept-Language": "en-IN,en;q=0.9"})
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https URLs
             return response.read().decode("utf-8", errors="replace")
+
+    def network_state(self):
+        """Online, or why not (the Wi-Fi is off, not connected, ...). See agent/network.py."""
+        return network.state()
 
     def windows(self):
         """Every visible top-level window: [{"hwnd", "pid", "process", "title"}]. Windows only.
@@ -265,6 +270,9 @@ class DryRunSystem(System):
             if part in url:
                 return reply
         raise OSError("no internet in tests")
+
+    def network_state(self):
+        return getattr(self, "network", None) or {"online": True}     # tests set .network
 
     def record(self, kind, value):
         self.done.append((kind, value))
@@ -1515,6 +1523,9 @@ class Tools:
     def tool_play_video(self, query, **_):
         """Play the top YouTube result. Finding it means reading YouTube's page, so ask first."""
         query = str(query).strip()
+        offline = self._offline(f"play {query} on YouTube")
+        if offline:
+            return Result(offline, ok=False)
         search_page = online.youtube_search_url(query)
         if not self.confirm(f'Can I look up "{query}" on YouTube and play the top result?'):
             self.system.open(search_page)
@@ -1557,15 +1568,34 @@ class Tools:
             self._write_added(data)
         return Result(f"Forgot {key}.")
 
+    def _offline(self, what):
+        """Said straight away when the Wi-Fi is off or not connected (None: go ahead and try).
+        Only says so: turning the Wi-Fi on is yours to do."""
+        check = getattr(self.system, "network_state", None)
+        if not check:
+            return None
+        try:
+            self._net = check()
+        except Exception:
+            self._net = None
+        return network.explain(self._net, what)
+
     def tool_web_search(self, query, reason="", **_):
+        offline = self._offline(f"search the internet for {query}")
+        if offline:
+            return Result(offline, ok=False)
         if not self.confirm(f'Can I search the web for "{query}"?'):
             return Result("OK, I won't search.")
-        problems = []
+        problems, unreachable = [], 0
         for source, url, parse in online.search_plan(query):     # the first source with results wins
             try:
                 results = parse(self.system.fetch(url))
             except Exception as e:
                 problems.append(f"{source}: {type(e).__name__}: {e}")
+                # no answer at all (not a refusal like 403): the internet itself may be down
+                if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)) and \
+                        not isinstance(e, urllib.error.HTTPError):
+                    unreachable += 1
                 continue
             if results and not online.relevant(query, results):
                 problems.append(f"{source}: results weren't about the search")
@@ -1575,12 +1605,19 @@ class Tools:
                 return Result(online.format_search(query, results), info=True,
                               data={"results": results, "source": source, "problems": problems})
             problems.append(f"{source}: no results in the reply (blocked, or the page changed)")
-        # all blocked or offline: show the search in the browser, and say why in the log
+        if unreachable == len(problems) and problems:          # nothing answered: say so, no dead browser tab
+            now = self._offline(f"search the internet for {query}")
+            return Result(now or network.unreachable(self._net or {}, f"search the internet for {query}"),
+                          ok=False, data={"problems": problems})
+        # all blocked: show the search in the browser, and say why in the log
         self.system.open(self.search_url.format(query=urllib.parse.quote_plus(query)))
         return Result(f"I couldn't read the results, so I opened the search for {query} in your browser.",
                       data={"problems": problems})
 
     def tool_get_weather(self, place, **_):
+        offline = self._offline(f"check the weather for {place}")
+        if offline:
+            return Result(offline, ok=False)
         if not self.confirm(f"Can I check the weather for {place} online, on open-meteo.com?"):
             return Result("OK, I won't check.")
         try:
