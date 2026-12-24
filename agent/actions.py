@@ -613,6 +613,12 @@ class Tools:
                 if choice is not None:
                     target = str(found[choice][1])
 
+        sites = {normalize(k): k for k in (self.settings.get("sites") or {})}
+        if target is None and kind == "app" and name in sites and hasattr(self, "tool_open_website"):
+            opened = self.tool_open_website(site=sites[name])  # 24 Dec: "open Spotify" with no Spotify app
+            if opened.ok:
+                return Result(f"{name.title()} isn't installed on this PC, so I opened it on the web.", data=opened.data)
+
         if target is None:  # 2. ask the user
             question = (f"I don't know the {kind} '{name}' yet. " +
                         ("What's its web address?" if kind == "site" else
@@ -718,7 +724,9 @@ class Tools:
         return Result(f"Starting {key}.")
 
     HERE_WORDS = {"this drive", "this", "here", "it", "there", "that", "current", "this one", "same", "this folder",
-                  "same folder", "that folder", "the same", "same one", "same project", "this project", "that project"}
+                  "same folder", "that folder", "the same", "same one", "same project", "this project", "that project",
+                  "that previous", "the previous", "previous", "previous folder", "that previous folder", "the last",
+                  "last", "the last folder", "that last", "that same", "the current", "current folder"}
     RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".com", ".scr"}
 
     def _folder_for(self, path, inside=None, search_elsewhere=True):
@@ -740,6 +748,15 @@ class Tools:
         parts = [p for p in re.split(r"[\\/]+", name) if p.strip()]
         if not parts:
             return None
+
+        if re.fullmatch(r"[a-zA-Z]:", parts[0].strip()):        # "P:/autorun/daily launcher": start at the drive
+            folder = self._as_folder(parts[0].strip())
+            for part in parts[1:]:
+                if folder is None:
+                    return None
+                found = projects.find_folders(part, [folder], max_depth=3, min_score=0.75)
+                folder = self._pick_folder(found, part)
+            return folder
 
         # the first part: inside the given/current folder first (typos OK there), then allowed folders
         found = []
@@ -877,9 +894,41 @@ class Tools:
         path = re.sub(r"^\s*(?:called|named)\s+", "", str(path), flags=re.I)          # "the folder called AutoRun"
         folder = self._folder_for(path, inside=inside)
         if not folder or not Path(folder).is_dir():
+            file = self._file_for(path, inside)
+            if file:                                # 24 Dec: "open the readme in local voice agent"
+                return self.tool_open_file(str(file))
             name = re.sub(r"\b(?:folder|directory|dir)\b", "", str(path), flags=re.I).strip()
             return self._folder_not_found(name or str(path))
         return self._navigate(folder)
+
+    def _file_for(self, path, inside=None):
+        """'local voice agent/readme', 'readme file' (in the current folder): a file whose name
+        (without its ending) matches, in that folder or one level down. None if there's none."""
+        parts = [p for p in re.split(r"[\\/]+", str(path)) if p.strip()]
+        if not parts:
+            return None
+        wanted = re.sub(r"\b(?:the|file|document|doc)\b", " ", parts[-1], flags=re.I).strip()
+        if not wanted:
+            return None
+        if len(parts) > 1:
+            where = self._folder_for("/".join(parts[:-1]), inside=inside, search_elsewhere=False)
+        else:
+            where = Path(inside) if inside else self.current_folder
+        if not where or not Path(where).is_dir() or not self.permissions.is_allowed(where):
+            return None
+        files = []
+        try:
+            files = [f for f in Path(where).iterdir() if f.is_file()]
+            files += [f for d in Path(where).iterdir() if d.is_dir() and not d.name.startswith(".")
+                      for f in d.iterdir() if f.is_file()][:400]
+        except OSError:
+            pass
+        key = discover.squash(wanted)
+        exact = [f for f in files if discover.squash(f.stem) == key or discover.squash(f.name) == key]
+        if exact:
+            return exact[0]
+        close = sorted(((discover.similarity(wanted, f.stem, by_sound=True), f) for f in files), key=lambda x: -x[0])
+        return close[0][1] if close and close[0][0] >= 0.85 else None
 
     def _here_or(self, path):
         if not path or normalize(path) in self.HERE_WORDS | {"project", "this project", "the project", "folder"}:
@@ -906,6 +955,7 @@ class Tools:
             return Result(f"There's already a {name} in {base}.", ok=False)
         self.system.make_folder(target)
         self.current_folder = Path(base)
+        self.last_created = target                 # "delete that folder" right after
         return Result(f"Created the folder {name} in {base}.")
 
     def tool_delete_folder(self, name, inside="", **_):
@@ -916,7 +966,14 @@ class Tools:
         if not self.permissions.is_allowed(base):
             return Result(f"I'm not allowed in {base}, so I won't delete anything there.", ok=False)
         self.current_folder = Path(base)
-        target = self._child_folder(re.sub(r"\s*folder$", "", str(name), flags=re.I))
+        wanted = re.sub(r"^\s*(?:that|this|the)\s+folder\W*\s*", "", str(name), flags=re.I)     # "that folder, test"
+        wanted = re.sub(r"\s*folder$", "", wanted.strip(" ,."), flags=re.I)
+        made = getattr(self, "last_created", None)
+        if normalize(wanted) in self.HERE_WORDS | {"", "that one", "it"} and made and \
+                (Path(made).is_dir() or getattr(self.system, "dry_run", False)):
+            target, base = Path(made), Path(made).parent            # the folder you just made
+        else:
+            target = self._child_folder(wanted)
         if target is None:
             return Result(f"I don't see a folder like '{name}' in {base}.", ok=False)
         if Path(target).parent == Path(target) or Path(target) == Path.home():
@@ -1730,6 +1787,12 @@ class Tools:
                 new = word
                 break
         new = new[0].upper() + new[1:]
+        said = getattr(getattr(self, "policy", None), "_spoken", "") or ""
+        if said and new.lower() not in said and not re.search(
+                r"\b(?:call\s+me|my\s+name|name\s+is|i\s+am|i'?m)\b", said):
+            # 24 Dec: "Good afternoon" became set_user_name("Ankit"): only a name you said counts
+            who = persona.user(self.settings)
+            return Result(f"I'll keep calling you {who}." if who else "What should I call you?", ok=False)
         self.settings.setdefault("assistant", {})["user"] = new
         self._save("assistant", "user", new)
         return Result(f"Nice to meet you, {new}. I'll call you that from now on.")

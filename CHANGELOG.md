@@ -3,6 +3,29 @@
 All notable changes, newest first. Versions follow [semantic versioning](https://semver.org):
 MAJOR.MINOR.PATCH. While the version starts with 0, anything may still change.
 
+## v1.2.1 – Fixes from Batch 3 (2026-12-24)
+
+### Fixed
+- **"Good afternoon" changed your name.** The AI model called "remember your name" for a greeting.
+  Now a name is only saved when you said it ("call me…", "my name is…").
+- **"Open P drive, then the Auto Run folder, then the daily launcher folder"** failed when speech
+  recognition wrote "PE drive", "p-drive" or "pdrive": the drive was dropped from the chain.
+  Spoken letters ("pe", "dee", "see"...) now count, and a chain that names a drive starts there.
+  "...then open day launcher in that folder" works too.
+- **"that folder"**: "create a folder in that previous folder" uses the folder you were just in,
+  and "delete that folder" right after making one deletes the one you made (still asking for a
+  click). "Delete that folder, test folder" finds "test".
+- **"Open the README in local voice agent"** and "open the readme file in that folder" looked for a
+  folder called README. When there's no such folder, a matching file is opened with its normal
+  app (programs still ask first).
+- **"Cancer", "Kansan"**: speech recognition's spellings of "cancel" now cancel.
+
+### Added
+- **More websites out of the box**: Gmail, Spotify, Netflix, Prime Video, Hotstar, Instagram,
+  WhatsApp, LinkedIn, ChatGPT, Google Drive and Google Maps. "Open Gmail" just works, and an app
+  that isn't installed but is a known website ("open Spotify") opens on the web instead of asking
+  for a file path.
+
 ## v1.2.0 – Headset switching, Indian English, and a smoother Jarvis (2026-12-24)
 
 From testing v1.1.3 (Batches 1 and 2): new features, and fixes for everything the tests found.
