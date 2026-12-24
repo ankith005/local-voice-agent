@@ -71,7 +71,7 @@ def test_an_app_that_is_a_website(tmp_path, monkeypatch):
     result = tools.call("open_app", {"app": "spotify"})
     assert result.ok and "spotify" in result.text.lower()
     opened = [urlparse(str(v)).hostname for kind, v in tools.system.done if kind == "open"]
-    assert "open.spotify.com" in opened
+    assert opened and opened[-1] == "open.spotify.com"          # the host itself, compared whole
 
 
 def test_the_new_sites_are_there():
