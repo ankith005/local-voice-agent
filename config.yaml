@@ -44,6 +44,17 @@ sites:      # site name -> URL
   google: https://www.google.com
   amazon: https://www.amazon.in
   wikipedia: https://en.wikipedia.org
+  gmail: https://mail.google.com
+  spotify: https://open.spotify.com
+  netflix: https://www.netflix.com
+  prime video: https://www.primevideo.com
+  hotstar: https://www.hotstar.com
+  instagram: https://www.instagram.com
+  whatsapp: https://web.whatsapp.com
+  linkedin: https://www.linkedin.com
+  chatgpt: https://chatgpt.com
+  google drive: https://drive.google.com
+  google maps: https://maps.google.com
 
 agent:
   log_file: logs/actions.jsonl     # every action, one JSON line each

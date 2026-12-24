@@ -110,10 +110,20 @@ def parse_search(text):
     return what, where
 
 
+LETTER_NAMES = {"pe": "p", "pee": "p", "dee": "d", "de": "d", "see": "c", "sea": "c", "cee": "c", "ee": "e",
+                "eee": "e", "ef": "f", "eff": "f", "gee": "g", "jee": "g"}
+_SPOKEN_LETTER = re.compile(r"\b(" + "|".join(sorted(LETTER_NAMES, key=len, reverse=True)) + r")[\s-]*(?=driv)", re.I)
+
+
+def drive_letters(text):
+    """ "PE drive" -> "p drive", "dee drive" -> "d drive": letters as speech recognition writes them."""
+    return _SPOKEN_LETTER.sub(lambda m: LETTER_NAMES[m.group(1).lower()] + " ", str(text))
+
+
 def clean_location(text):
     """'search in P:' -> 'P:\\', 'it's in P drive' -> 'P:\\', '"C:\\Games"' -> 'C:\\Games'.
     A bare 'P:' would mean "the current folder on drive P" to Windows, so drives get a backslash."""
-    text = str(text).strip().strip('"').strip("'").strip()
+    text = drive_letters(str(text).strip().strip('"').strip("'").strip())
     text = re.sub(r"[\s.!?,;]+$", "", text)                    # "Go with P." -> "Go with P"
     text = LEADING_WORDS.sub("", text).strip().strip('"').strip("'")
     m = re.fullmatch(r"([a-zA-Z])[\s:-]*(?:driv(?:e|en|es)?)?\s*[\\/]?", text, re.I)  # "P:", "P drive", "p-drive", "pdriven"
@@ -136,7 +146,7 @@ def _child_folders(folder):
 def spoken_folder(text, drive_root=None):
     """Turn a spoken location ('d drive games minecraft', 'C:\\Games') into an existing
     folder, or None. Folder names may be several words ('program files')."""
-    text = str(text).strip().strip('"').strip()
+    text = drive_letters(str(text).strip().strip('"').strip())
     if Path(text).is_dir():
         return Path(text)
     m = re.match(r"^\s*([a-z])\s*(?:drive|colon|:)[\s\\/]*(.*)$", text, re.I)

@@ -5,6 +5,8 @@ Only exact matches against your settings count here (after removing filler words
 """
 import re
 
+from agent import discover
+
 from pathlib import Path
 
 from agent.names import SPECIAL_FOLDERS, WEB_ADDRESS, normalize
@@ -349,7 +351,20 @@ def match(text, settings):
 
     # "open android folder and then open loadkom folder, there you will have web app folder,
     # inside it ui console folder": a chain of folders, followed in order
-    names = folder_chain(re.sub(r"[^a-z0-9 _.\-]+", " ", text.lower()))   # not `said`: it drops "app"
+    plain = discover.drive_letters(re.sub(r"[^a-z0-9 _.\-]+", " ", text.lower()))  # not `said`: it drops "app"
+    drive = re.search(r"\b([a-z])[\s-]*driv(?:e|en|es)?\b", plain)
+    names = folder_chain(plain)
+    if drive and not names and re.search(r"\bfolder\b", plain) and re.search(r"\bthen\b|\band\b|\bin\b", plain):
+        m = re.search(r"([a-z0-9][a-z0-9 _.-]*?)\s+folder\b", plain[drive.end():])
+        if m:
+            names = [CHAIN_LEAD.sub("", m.group(1)).strip()]
+    if drive and names:                         # "... then open day launcher in that folder"
+        last = re.match(r"\s*(?:open\s+)?(?:the\s+)?([a-z0-9][a-z0-9 _.-]*?)\s+in\s+(?:that|it|this|there)\b",
+                        re.split(r"\bthen\b", plain)[-1])
+        if last and last.group(1).strip() not in names:
+            names.append(last.group(1).strip())
+    if drive and names and not re.search(r"\b(?:delete|remove|create|make|rename|move|copy|run|close)\b", plain):
+        return "open_folder", {"path": "/".join([drive.group(1).upper() + ":"] + names)}   # start at the drive
     if len(names) >= 2:
         return "open_folder", {"path": "/".join(names)}
 
