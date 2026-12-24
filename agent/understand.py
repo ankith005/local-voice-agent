@@ -20,7 +20,7 @@ class Cancelled(Exception):
 
 
 # "leave it", "cancel", "never mind", "forget it", "no, stop", "skip this"
-CANCEL = re.compile(r"^\W*(?:no\W+)?(?:just\s+)?(?:stop|cancel|never ?mind|forget(?: about)? it|leave it|skip (?:it|this)|"
+CANCEL = re.compile(r"^\W*(?:no\W+)?(?:just\s+)?(?:stop|cancel|cancer|kansan|kansas|cancelled|can ?sell|never ?mind|forget(?: about)? it|leave it|skip (?:it|this)|"
                     r"abort|not now|no thanks|don'?t bother|drop it|exit|quit this)(?:\s+(?:it|that|this|please|now))*\W*$",
                     re.I)
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
