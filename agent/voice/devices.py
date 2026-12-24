@@ -15,13 +15,16 @@ BLUETOOTH = set()        # names of the microphones that are Bluetooth, as last 
 BLUETOOTH_WORDS = ("bluetooth", "hands-free", "handsfree", "airpods", "buds", "bth")
 
 
+NEVER = (0, 0, 0, 0, 0, 0, 0)    # never made the default
+
+
 def _when(value):
     """A 'Role:0' value (when it was made the default, as a SYSTEMTIME) as something sortable."""
     try:
         y, mo, _dow, d, h, mi, s, ms = struct.unpack("<8H", bytes(value)[:16])
         return (y, mo, d, h, mi, s, ms)
     except Exception:
-        return (0,)
+        return NEVER
 
 
 def _value(winreg, key, name):
@@ -75,7 +78,7 @@ def microphones(winreg=None):
         root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, CAPTURE)
     except OSError:
         return None, None
-    names, default, newest = [], "", (0,)
+    names, default, newest = [], "", NEVER
     bluetooth = set()
     i = 0
     while True:
@@ -99,7 +102,7 @@ def microphones(winreg=None):
         try:
             when = _when(winreg.QueryValueEx(key, "Role:0")[0])
         except OSError:
-            when = (0,)
+            when = NEVER
         if when > newest:
             newest, default = when, name
     BLUETOOTH.clear()

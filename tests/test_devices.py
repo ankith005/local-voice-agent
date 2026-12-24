@@ -16,8 +16,8 @@ class FakeRegistry:
 
     def OpenKey(self, parent, sub):
         if parent == "HKLM":
-            return ("root",)
-        if parent == ("root",):
+            return ("root", "")
+        if parent == ("root", ""):
             return ("endpoint", sub)
         if parent[0] == "endpoint" and sub == "Properties":
             return ("props", parent[1])

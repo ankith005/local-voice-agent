@@ -461,7 +461,7 @@ class Tools:
                         data[table][new] = data[table].pop(old)
             self._write_added(data)
         except (OSError, yaml.YAMLError):
-            pass
+            pass        # an unreadable added.local.yaml: the old names stay, nothing breaks
 
     # -- entry point -------------------------------------------------------------
 
@@ -1788,7 +1788,7 @@ class Tools:
             if "commands_ok" in inspect.signature(self.ask).parameters:
                 return self.ask(question, commands_ok=True)
         except (TypeError, ValueError):
-            pass
+            pass        # an ask() without that option (tests, older callers): ask plainly below
         return self.ask(question)
 
     def _collect_steps(self, label, have=0):

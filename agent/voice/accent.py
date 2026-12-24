@@ -26,13 +26,13 @@ def windows_region():
     try:
         if ctypes.windll.kernel32.GetUserDefaultGeoName(buf, 85) and buf.value:
             return buf.value.upper()
-    except Exception:          # older Windows 10
-        pass
+    except Exception:
+        pass                   # older Windows 10 has no GetUserDefaultGeoName: try the locale below
     try:
         if ctypes.windll.kernel32.GetUserDefaultLocaleName(buf, 85) and "-" in buf.value:
             return buf.value.rsplit("-", 1)[1].upper()
     except Exception:
-        pass
+        pass                   # no locale either: the region is unknown, so standard English
     return ""
 
 

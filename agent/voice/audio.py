@@ -48,11 +48,11 @@ class Microphone:
             try:
                 self._queue.get_nowait()
             except queue.Empty:
-                pass
+                pass        # the reader took it meanwhile: there's room now
             try:
                 self._queue.put_nowait(frame)
             except queue.Full:
-                pass
+                return      # still full (the reader is far behind): this frame is dropped
 
     def backlog(self):
         """How many frames are waiting to be read (each is 80 ms)."""

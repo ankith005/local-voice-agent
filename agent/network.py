@@ -36,8 +36,8 @@ def adapters():
     if sys.platform != "win32":
         return []
     out = _quiet(["powershell", "-NoProfile", "-Command",
-                  "Get-NetAdapter -Physical | Select-Object Name, InterfaceDescription, Status, "
-                  "PhysicalMediaType | ConvertTo-Json -Compress"])
+                  ("Get-NetAdapter -Physical | Select-Object Name, InterfaceDescription, Status, "
+                   "PhysicalMediaType | ConvertTo-Json -Compress")])
     if not out.strip():
         return []
     data = json.loads(out)

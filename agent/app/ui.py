@@ -826,7 +826,7 @@ class JarvisApp:
                 self.state_file.write_text(yaml.safe_dump({"icon": {"x": self.icon.x(), "y": self.icon.y()}}),
                                            encoding="utf-8")
             except OSError:
-                pass
+                pass    # where the icon was isn't saved this time; it starts in the corner next time
 
     # -- full-screen videos and games: hide, and draw nothing, until they're done
     def keep_out_of_the_way(self, busy=None):

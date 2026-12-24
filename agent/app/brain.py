@@ -149,7 +149,7 @@ class Brain:
     def _ask_mic_jump(self, name):
         """ "I see your headset just connected. Shall I move over to it?" Said and shown; a spoken or
         typed yes or no."""
-        io = VoiceIO(lambda t: self._speak(t), self._hear_answer, show=self.log,
+        io = VoiceIO(self._speak, self._hear_answer, show=self.log,
                      show_question=lambda kind, q, options: self.emit(
                          "question", id=None, kind=kind, text=q, options=options, voice=True))
         try:
@@ -446,8 +446,8 @@ class Brain:
                 try:
                     from agent.voice.audio import device_name  # noqa: PLC0415
                     self.log(f"   listening on: {device_name(device)}")
-                except Exception:
-                    pass
+                except Exception as e:          # only for the log: never stops listening
+                    self.log(f"   (couldn't name the microphone: {e})")
             if plan and plan["kind"] != "stay":
                 name = plan["name"] or "the default microphone"
                 self.voice["mic_name"] = name
@@ -748,7 +748,7 @@ class Brain:
             return
         io = None
         if source == "voice":
-            io = VoiceIO(lambda t: self._speak(t), self._hear_answer, show=self.log,
+            io = VoiceIO(self._speak, self._hear_answer, show=self.log,
                          show_question=lambda kind, q, options: self.emit(
                              "question", id=None, kind=kind, text=q, options=options, voice=True))
             try:                                  # risky actions: a click (or PIN), not a spoken yes
